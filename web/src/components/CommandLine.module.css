@@ -1,0 +1,32 @@
+.root {
+  position: fixed;
+  bottom: 0;
+  left: var(--app-shell-navbar-width, 240px);
+  right: 0;
+  z-index: 200;
+  border-top: 1px solid var(--border);
+  background: var(--background);
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 0.875rem;
+}
+
+.prompt {
+  color: var(--muted-foreground);
+  user-select: none;
+}
+
+.input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: inherit;
+}

@@ -1,0 +1,11 @@
+procs:
+  backend:
+    shell: >-
+      echo "You can edit vars in the .env" &&
+      ./gradlew bootRun
+    cwd: .
+
+  frontend:
+    # node/pnpm are only real on PATH inside an interactive nvm-aware shell; source nvm directly instead.
+    shell: . "$HOME/.nvm/nvm.sh" && nvm use default >/dev/null && pnpm dev
+    cwd: ./web

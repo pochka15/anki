@@ -1,0 +1,21 @@
+# anki-repl
+
+Terminal UI and one-shot commands for the anki backend.
+
+```bash
+make start                    # full-screen UI; backend: $ANKI_API or http://localhost:8090
+make start ARGS="ls"          # one-shot command (`help` lists them), non-zero exit on failure
+make install                  # anki-repl into ~/.cargo/bin
+```
+
+## For AI agents
+
+`show`, `set`, `rm`, `mv`, `sort`, `find`, `import`, `new-collection`, `set-resource` and `cards --json` work on the collection and
+card the TUI has open (`state.json`), without starting an edit session; `-c <name>` picks another collection and
+`--json` answers as data. `log` and `undo` reverse them (`~/.anki-repl/agent-log.jsonl`, the last 200). `anki-repl help` lists them; see the anki-cards skill for how an agent should use them.
+
+Environment: `ANKI_API`, `ANKI_WEB` (default `http://localhost:3000`), `ANKI_REPL_HOME` (default `~/.anki-repl`),
+`ANKI_TOKEN`.
+
+Save the edit file in your editor before pasting a resource: the server rewrites it. VS Code and IntelliJ reload it
+when it has no unsaved edits; vim needs `set autoread`.

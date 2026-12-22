@@ -1,0 +1,14 @@
+logging:
+  level:
+    org.springframework.web.servlet: DEBUG
+
+s3:
+  # endpoint is set dynamically in tests that start a MinIO container
+  endpoint: http://localhost:9000
+  access-key: minioadmin
+  secret-key: minioadmin
+  bucket: test-anki
+
+anki:
+  local-file-path: /tmp/anki-test-edit.txt
+  bulk-resources-dir: /tmp/anki-test-bulk-resources

@@ -1,0 +1,87 @@
+.cardFrame {
+  position: relative;
+}
+
+.editGutter {
+  position: absolute;
+  left: -28px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  width: 21px;
+  height: 21px;
+  line-height: 19px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.card {
+  cursor: pointer;
+  border: 2px solid var(--border);
+  max-height: 180px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transform: translateX(0);
+  transition: transform 0.16s ease-out;
+}
+
+.card[data-selected] {
+  border-color: var(--primary);
+}
+
+.card[data-synced] {
+  animation: syncShiftBounce 220ms ease-out;
+}
+
+@keyframes syncShiftBounce {
+  0% {
+    transform: translateX(0);
+  }
+
+  45% {
+    transform: translateX(4px);
+  }
+
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.cardHeader {
+  flex: 0 0 auto;
+}
+
+.cardQuestion {
+  flex: 1;
+  white-space: pre-wrap;
+}
+
+.cardIndex {
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+
+.cardAnswerBox {
+  flex: 1;
+  overflow: hidden;
+}
+
+.cardAnswer {
+  white-space: pre-wrap;
+}
+
+.syncDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--dot-color);
+  transition: background 0.4s;
+}

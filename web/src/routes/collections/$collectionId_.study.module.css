@@ -1,0 +1,62 @@
+.root {
+  height: 100%;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.textPanel {
+  --base-left-pad: 1rem;
+  --edit-left-pad: 0px;
+  padding-inline-start: calc(var(--base-left-pad) + var(--edit-left-pad));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: padding-inline-start 0.16s ease-out;
+}
+
+.currentEditing {
+  --edit-left-pad: 8px;
+}
+
+.currentSynced {
+  animation: syncPadBounce 220ms ease-out;
+}
+
+@keyframes syncPadBounce {
+  0% {
+    padding-inline-start: calc(var(--base-left-pad) + var(--edit-left-pad));
+  }
+
+  45% {
+    padding-inline-start: calc(
+      var(--base-left-pad) + var(--edit-left-pad) + 4px
+    );
+  }
+
+  100% {
+    padding-inline-start: calc(var(--base-left-pad) + var(--edit-left-pad));
+  }
+}
+
+.resourcePanel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.syncDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--dot-color);
+  transition: background 0.4s;
+}
+
+.layout .textPanel {
+  max-width: 48rem;
+}
