@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>anki - keyboard-first flashcards for your editor and your agent</title>
+    <meta name="description"
+          content="A self-hosted flashcard app with vim-style shortcuts, code-friendly cards, editing in your own editor, and a terminal UI.">
+    <style>
+        :root {
+            --bg: #0e1015;
+            --panel: #171a22;
+            --panel2: #1e222c;
+            --line: #2a2f3c;
+            --text: #e7e9ef;
+            --muted: #8d95a6;
+            --accent: #7aa2f7;
+            --green: #9ece6a;
+            --amber: #e0af68;
+            --red: #f7768e;
+            --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+        }
+
+        html, body {
+            height: 100%;
+            background: #07080b;
+            color: var(--text);
+            font-family: var(--sans);
+            overflow: hidden;
+        }
+
+        #stage {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 1280px;
+            height: 720px;
+            transform-origin: center center;
+            background: var(--bg);
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 20px 80px rgba(0, 0, 0, .6);
+        }
+
+        section {
+            position: absolute;
+            inset: 0;
+            padding: 64px 80px;
+            display: none;
+            flex-direction: column;
+        }
+
+        section.active {
+            display: flex;
+            animation: in .25s ease;
+        }
+
+        @keyframes in {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+            to {
+                opacity: 1;
+                transform: none;
+            }
+        }
+
+        h1 {
+            font-size: 68px;
+            letter-spacing: -2px;
+            line-height: 1.02;
+        }
+
+        h2 {
+            font-size: 44px;
+            letter-spacing: -1px;
+            margin-bottom: 8px;
+        }
+
+        .eyebrow {
+            font-family: var(--mono);
+            font-size: 15px;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 14px;
+        }
+
+        .lead {
+            font-size: 25px;
+            color: var(--muted);
+            line-height: 1.4;
+            max-width: 900px;
+            margin-top: 10px;
+        }
+
+        .lead b, li b {
+            color: var(--text);
+            font-weight: 600;
+        }
+
+        .body {
+            flex: 1;
+            display: flex;
+            gap: 40px;
+            margin-top: 30px;
+            min-height: 0;
+        }
+
+        .col {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        ul.points {
+            list-style: none;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            font-size: 24px;
+            line-height: 1.35;
+            color: var(--muted);
+        }
+
+        ul.points li::before {
+            content: "";
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: var(--accent);
+            margin-right: 14px;
+            vertical-align: middle;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 20px 24px;
+        }
+
+        .note {
+            color: var(--muted);
+            font-size: 18px;
+            line-height: 1.45;
+        }
+
+        .tag {
+            display: inline-block;
+            font-family: var(--mono);
+            font-size: 14px;
+            padding: 3px 10px;
+            border-radius: 99px;
+            border: 1px solid var(--line);
+            color: var(--muted);
+        }
+
+        kbd {
+            font-family: var(--mono);
+            font-size: .8em;
+            background: var(--panel2);
+            border: 1px solid var(--line);
+            border-bottom-width: 3px;
+            border-radius: 6px;
+            padding: 2px 9px;
+            color: var(--text);
+            white-space: nowrap;
+        }
+
+        code, pre {
+            font-family: var(--mono);
+        }
+
+        pre {
+            background: #0a0c10;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 16px 20px;
+            font-size: 17px;
+            line-height: 1.55;
+            color: #c9d1e3;
+            overflow: hidden;
+        }
+
+        .k {
+            color: var(--accent);
+        }
+
+        .s {
+            color: var(--green);
+        }
+
+        .c {
+            color: #5d6579;
+        }
+
+        .add {
+            color: var(--green);
+            background: rgba(158, 206, 106, .1);
+            display: block;
+            margin: 0 -20px;
+            padding: 0 20px;
+        }
+
+        .del {
+            color: var(--red);
+            background: rgba(247, 118, 142, .1);
+            display: block;
+            margin: 0 -20px;
+            padding: 0 20px;
+        }
+
+        table.keys {
+            border-collapse: collapse;
+            font-size: 21px;
+            width: 100%;
+        }
+
+        table.keys td {
+            padding: 9px 0;
+            border-bottom: 1px solid var(--line);
+            color: var(--muted);
+        }
+
+        table.keys td:first-child {
+            width: 36%;
+            white-space: nowrap;
+        }
+
+        table.keys tr:last-child td {
+            border-bottom: 0;
+        }
+
+        h3 {
+            font-size: 15px;
+            font-family: var(--mono);
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            margin-bottom: 6px;
+            font-weight: 500;
+        }
+
+        /* collection tree mock */
+        .tree {
+            font-size: 21px;
+            line-height: 1.9;
+            color: var(--muted);
+            font-family: var(--mono);
+        }
+
+        .tree .on {
+            color: var(--text);
+            background: var(--panel2);
+            border-radius: 6px;
+            padding: 0 10px;
+            margin-left: -10px;
+        }
+
+        .tree i {
+            color: #5d6579;
+            font-style: normal;
+        }
+
+        /* flip card */
+        .flip {
+            perspective: 1200px;
+            cursor: pointer;
+            height: 250px;
+        }
+
+        .flip .in {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform .5s;
+            transform-style: preserve-3d;
+        }
+
+        .flip.on .in {
+            transform: rotateY(180deg);
+        }
+
+        .flip .face {
+            position: absolute;
+            inset: 0;
+            backface-visibility: hidden;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            padding: 24px 28px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 10px;
+            font-size: 24px;
+            line-height: 1.4;
+        }
+
+        .flip .back {
+            transform: rotateY(180deg);
+            border-color: var(--accent);
+            font-size: 20px;
+        }
+
+        .flip small {
+            font-family: var(--mono);
+            color: var(--muted);
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+        }
+
+        /* diagram boxes */
+        .flow {
+            display: flex;
+            align-items: center;
+            gap: 0;
+            margin-top: 8px;
+        }
+
+        .node {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 14px 14px;
+            text-align: center;
+            min-width: 150px;
+        }
+
+        .node b {
+            display: block;
+            font-size: 21px;
+            margin-bottom: 4px;
+        }
+
+        .node span {
+            font-size: 15px;
+            color: var(--muted);
+            font-family: var(--mono);
+        }
+
+        .node.hot {
+            border-color: var(--accent);
+        }
+
+        .arrow {
+            flex: 1;
+            min-width: 60px;
+            white-space: nowrap;
+            text-align: center;
+            color: var(--muted);
+            font-family: var(--mono);
+            font-size: 14px;
+            position: relative;
+            padding: 0 6px;
+        }
+
+        .arrow::after {
+            content: "";
+            display: block;
+            height: 2px;
+            background: var(--line);
+            margin: 6px 0 0;
+        }
+
+        .arrow.both::after {
+            background: linear-gradient(90deg, var(--accent), var(--line), var(--accent));
+        }
+
+        .steps {
+            display: flex;
+            gap: 18px;
+            margin-top: 10px;
+        }
+
+        .step {
+            flex: 1;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 18px 20px;
+        }
+
+        .step .n {
+            font-family: var(--mono);
+            color: var(--accent);
+            font-size: 16px;
+        }
+
+        .step b {
+            display: block;
+            font-size: 22px;
+            margin: 4px 0 6px;
+        }
+
+        .step p {
+            font-size: 17px;
+            color: var(--muted);
+            line-height: 1.4;
+        }
+
+        .timeline {
+            display: flex;
+            align-items: flex-start;
+            margin: 26px 0 6px;
+        }
+
+        .tl {
+            flex: 1;
+            text-align: center;
+            position: relative;
+        }
+
+        .tl::before {
+            content: "";
+            position: absolute;
+            top: 15px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--line);
+        }
+
+        .tl:first-child::before {
+            left: 50%;
+        }
+
+        .tl:last-child::before {
+            right: 50%;
+        }
+
+        .tl .dot {
+            position: relative;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--accent);
+            color: #0e1015;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--mono);
+            font-size: 15px;
+        }
+
+        .tl b {
+            display: block;
+            margin-top: 10px;
+            font-size: 22px;
+        }
+
+        .tl span {
+            color: var(--muted);
+            font-size: 16px;
+        }
+
+        .cols3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            margin-top: 12px;
+        }
+
+        .cols3 .panel b {
+            display: block;
+            font-size: 22px;
+            margin-bottom: 6px;
+        }
+
+        .cols3 .panel p {
+            color: var(--muted);
+            font-size: 18px;
+            line-height: 1.45;
+        }
+
+        a {
+            color: var(--accent);
+        }
+
+        .center {
+            justify-content: center;
+        }
+
+
+        /* walkthrough slides */
+        section.media {
+            padding: 44px 80px 44px;
+        }
+
+        section.media .split {
+            flex: 1;
+            display: flex;
+            gap: 44px;
+            align-items: center;
+            min-height: 0;
+        }
+
+        section.media .cap {
+            flex: 0 0 330px;
+        }
+
+        section.media .cap h2 {
+            font-size: 38px;
+            line-height: 1.1;
+        }
+
+        section.media .cap p {
+            color: var(--muted);
+            font-size: 21px;
+            line-height: 1.45;
+            margin-top: 14px;
+        }
+
+        section.media .cap p b {
+            color: var(--text);
+            font-weight: 600;
+        }
+
+        .shot {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100%;
+        }
+
+        .shot img {
+            max-width: 100%;
+            max-height: 100%;
+            border-radius: 12px;
+            border: 1px solid var(--line);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, .45);
+            background: #fff;
+        }
+
+        .chat {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            justify-content: center;
+        }
+
+        .msg {
+            max-width: 82%;
+            padding: 14px 20px;
+            border-radius: 16px;
+            font-size: 21px;
+            line-height: 1.4;
+        }
+
+        .msg.me {
+            align-self: flex-end;
+            background: #25304a;
+            border-bottom-right-radius: 4px;
+        }
+
+        .msg.ai {
+            align-self: flex-start;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-bottom-left-radius: 4px;
+            color: #cfd5e4;
+        }
+
+        .msg small {
+            display: block;
+            font-family: var(--mono);
+            font-size: 12px;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: var(--muted);
+            margin-bottom: 4px;
+        }
+
+        .msg code {
+            color: var(--green);
+        }
+
+        .msg .skill {
+            color: var(--accent);
+            font-family: var(--mono);
+            font-weight: 600;
+        }
+
+        .msg.hot {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(122, 162, 247, .18);
+        }
+
+        /* chrome */
+        #bar {
+            position: fixed;
+            left: 0;
+            top: 0;
+            height: 3px;
+            background: var(--accent);
+            width: 0;
+            transition: width .2s;
+            z-index: 5;
+        }
+
+        #hud {
+            position: fixed;
+            bottom: 12px;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 14px;
+            z-index: 5;
+            font-family: var(--mono);
+            font-size: 13px;
+            color: var(--muted);
+        }
+
+        #hud button {
+            background: var(--panel);
+            color: var(--text);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 6px 14px;
+            font: inherit;
+            cursor: pointer;
+        }
+
+        #hud button:hover {
+            border-color: var(--accent);
+        }
+
+        #hud button:disabled {
+            opacity: .3;
+            cursor: default;
+        }
+
+        @media print {
+            html, body {
+                overflow: visible;
+                background: #fff;
+            }
+
+            #hud, #bar {
+                display: none;
+            }
+
+            #stage {
+                position: static;
+                transform: none !important;
+                box-shadow: none;
+                border-radius: 0;
+                height: auto;
+            }
+
+            section {
+                position: relative;
+                display: flex !important;
+                height: 720px;
+                page-break-after: always;
+                animation: none;
+            }
+        }
+    </style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="stage">
+
+    <!-- 1 -->
+    <section class="center">
+        <div class="eyebrow">anki</div>
+        <h1>Flashcards for people who<br>live in their editor,<br>and sometimes in an agent.</h1>
+        <p class="lead">Built for the agentic flow: you learn something with your agent, it turns that into cards, and
+            you study, edit and extend them from the browser, your editor or the terminal.</p>
+        <p class="note" style="margin-top:36px">Use <kbd>&rarr;</kbd> <kbd>&larr;</kbd> or <kbd>space</kbd> to move
+            through the slides.</p>
+    </section>
+
+
+    <!-- walkthrough 1 -->
+    <section class="media">
+        <div class="split">
+            <div class="cap">
+                <div class="eyebrow">Walkthrough 1/8</div>
+                <h2>You are in a chat with your agent.</h2>
+                <p>You are reading code or docs, asking questions, and something is worth remembering.</p></div>
+            <div class="chat">
+                <div class="msg me"><small>you</small>I keep mixing up Rust's <code>match</code> and iterator syntax.
+                </div>
+                <div class="msg ai"><small>agent</small>Common one. <code>match</code> has to be exhaustive, and
+                    iterators are lazy until you <code>collect()</code>. Want to practise it?
+                </div>
+                <div class="msg me"><small>you</small>Yes. I will not remember this tomorrow.</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- walkthrough 2 -->
+    <section class="media">
+        <div class="split">
+            <div class="cap">
+                <div class="eyebrow">Walkthrough 2/8</div>
+                <h2>You want to learn it? Make flashcards.</h2>
+                <p>One skill call, and the agent writes the cards for you. A bundled <b>anki-cards</b> skill knows the
+                    card format and the import flow.</p></div>
+            <div class="chat">
+                <div class="msg me"><small>you</small>Yes. I will not remember this tomorrow.</div>
+                <div class="msg me hot"><small>you - skill call</small><span class="skill">/anki-cards</span> 30 short
+                    cards on Rust syntax basics. Questions are tasks, answers are code snippets.
+                </div>
+                <div class="msg ai"><small>agent</small>Writing the cards and the code resources, then staging them in
+                    anki...
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- walkthrough 3 -->
+    <section class="media">
+        <div class="split">
+            <div class="cap">
+                <div class="eyebrow">Walkthrough 3/8</div>
+                <h2>It creates a collection for you.</h2>
+                <p>Open the app and the cards are already there, each with its code snippet attached as a resource.</p>
+            </div>
+            <div class="shot"><img data-src="img/collection.png"
+                                   alt="A collection of Rust syntax cards created by the agent"></div>
+        </div>
+    </section>
+
+    <!-- walkthrough 4 -->
+    <section class="media">
+        <div class="split">
+            <div class="cap">
+                <div class="eyebrow">Walkthrough 4/8</div>
+                <h2>Then jump to study.</h2>
+                <p>Press <kbd>s</kbd>. <kbd>space</kbd> flips the card and shows the answer, <kbd>h</kbd> / <kbd>l</kbd>
+                    move between cards.</p></div>
+            <div class="shot"><img data-src="img/study.gif"
+                                   alt="Studying a card: the question first, then the answer with its code snippet">
+            </div>
+        </div>
+    </section>
+
+    <!-- walkthrough 5 -->
+    <section class="media">
+        <div class="split">
+            <div class="cap">
+                <div class="eyebrow">Walkthrough 5/8</div>
+                <h2>You can add cards yourself.</h2>
+                <p>Press <kbd>a</kbd> for a new card right after the current one. The shortcut hints stay visible under
+                    the cards.</p></div>
+            <div class="shot"><img data-src="img/add-card.png"
+                                   alt="A collection with one card and the list of keyboard shortcuts under it"></div>
+        </div>
+    </section>
+
+    <!-- walkthrough 6 -->
+    <section class="media">
+        <div class="split">
+            <div class="cap">
+                <div class="eyebrow">Walkthrough 6/8</div>
+                <h2>Then jump into any editor.</h2>
+                <p><kbd>E</kbd> opens the card as a plain text file. Type in VS Code, vim or whatever you like, and the
+                    browser follows your saves.</p></div>
+            <div class="shot"><img data-src="img/editor.gif"
+                                   alt="Editing a card in VS Code with the terminal client open beside it"></div>
+        </div>
+    </section>
+
+    <!-- walkthrough 7 -->
+    <section class="media">
+        <div class="split">
+            <div class="cap">
+                <div class="eyebrow">Walkthrough 7/8</div>
+                <h2>Paste a snippet. Or an image.</h2>
+                <p>Copy it anywhere, paste it into the card, name it, and it becomes a resource. <b>Your agent can also
+                    write diffs and diagrams</b> and attach them for you.</p></div>
+            <div class="shot"><img data-src="img/snippet.gif"
+                                   alt="Pasting a code snippet into a card and seeing it in study mode"></div>
+        </div>
+    </section>
+
+    <!-- walkthrough 8 -->
+    <section class="media">
+        <div class="split">
+            <div class="cap">
+                <div class="eyebrow">Walkthrough 8/8</div>
+                <h2>If you are one of those weirdos who does code reviews...</h2>
+                <p>I use it whenever I have a large pile of changes to work through and want to test my understanding.
+                    It sometimes asks genuinely valuable questions.</p></div>
+            <div class="shot"><img data-src="img/review.png"
+                                   alt="A study card with questions about a merge request and the diff attached as a code resource">
+            </div>
+        </div>
+    </section>
+
+    <!-- 2 -->
+    <section>
+        <div class="eyebrow">The idea</div>
+        <h2>Cards should be as cheap to write as notes.</h2>
+        <div class="body">
+            <div class="col">
+                <ul class="points">
+                    <li><b>Keyboard first.</b> Vim-style keys for browsing, studying, reordering and editing. The mouse
+                        works, but you never need it.
+                    </li>
+                    <li><b>Your editor, not a form.</b> Press <kbd>Shift</kbd>+<kbd>E</kbd> and the card opens as a
+                        Markdown file. Save it and the web app updates.
+                    </li>
+                    <li><b>Built for technical material.</b> Code snippets, syntax and diff highlighting, images and
+                        Mermaid diagrams as card resources.
+                    </li>
+                    <li><b>Self-hosted and scriptable.</b> Postgres plus an S3 bucket, a REST API, a terminal UI, and
+                        commands an AI agent can drive.
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 3 -->
+    <section>
+        <div class="eyebrow">Concepts</div>
+        <h2>Collections hold cards. Collections nest.</h2>
+        <p class="lead">A collection is a topic. It can contain sub-collections, so a course, a book or a language can
+            keep its own structure.</p>
+        <div class="body">
+            <div class="col">
+                <div class="panel tree">
+                    <div>v Computer science</div>
+                    <div>&nbsp;&nbsp;v Algorithms</div>
+                    <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="on">Sorting <i>- 24 cards</i></span></div>
+                    <div>&nbsp;&nbsp;&nbsp;&nbsp;Graphs <i>- 18 cards</i></div>
+                    <div>&nbsp;&nbsp;&gt; Databases</div>
+                    <div>v Languages</div>
+                    <div>&nbsp;&nbsp;Kotlin <i>- 41 cards</i></div>
+                </div>
+            </div>
+            <div class="col">
+                <ul class="points">
+                    <li>The sidebar shows the whole tree, with buttons to <b>collapse all</b>, <b>expand all</b> and <b>focus
+                        the current collection</b>.
+                    </li>
+                    <li>A card is just a question and an answer, plus any resources it references.</li>
+                    <li>Cards keep a manual order. Move one with <kbd>Shift</kbd>+<kbd>J</kbd> / <kbd>K</kbd>.</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 4 -->
+    <section>
+        <div class="eyebrow">Cards</div>
+        <h2>Code, diffs and diagrams are first-class.</h2>
+        <div class="body">
+            <div class="col">
+                <div class="flip" id="flipcard" title="Click to flip">
+                    <div class="in">
+                        <div class="face"><small>question - click to flip</small>What does the second hunk change in
+                            this quicksort?<br><code style="font-size:18px;color:var(--accent)">[[quicksort_fix]]</code>
+                        </div>
+                        <div class="face back"><small>answer</small>The pivot moves from the first to the middle
+                            element, so already-sorted input no longer hits the O(n&sup2;) case.
+                        </div>
+                    </div>
+                </div>
+                <p class="note">Mention a resource as <code>[[name]]</code> (no file extension). Resources live in a
+                    plain folder, so they are easy to version and share.</p>
+            </div>
+            <div class="col">
+      <pre><span class="c">// quicksort_fix.kt</span>
+<span class="k">fun</span> quicksort(l: List&lt;Int&gt;): List&lt;Int&gt; {
+  <span class="k">if</span> (l.size &lt; 2) <span class="k">return</span> l
+<span class="del">- val pivot = l.first()</span>
+<span class="add">+ val pivot = l[l.size / 2]</span>
+  <span class="k">val</span> (lo, hi) = l.partition { it &lt; pivot }
+  <span class="k">return</span> quicksort(lo) + quicksort(hi)
+}</pre>
+                <p class="note">Code resources render with syntax highlighting, and diff lines get added/removed
+                    highlighting.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 5 -->
+    <section>
+        <div class="eyebrow">Keyboard</div>
+        <h2>Browse a collection without leaving the home row.</h2>
+        <div class="body">
+            <div class="col">
+                <h3>Move</h3>
+                <table class="keys">
+                    <tr>
+                        <td><kbd>j</kbd> <kbd>k</kbd></td>
+                        <td>next / previous card</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>Ctrl</kbd>+<kbd>d</kbd> <kbd>Ctrl</kbd>+<kbd>u</kbd></td>
+                        <td>jump four cards</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>g</kbd> <kbd>G</kbd></td>
+                        <td>first / last card</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>z</kbd></td>
+                        <td>center the current card</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>l</kbd></td>
+                        <td>flip question / answer</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>:</kbd></td>
+                        <td>command line</td>
+                    </tr>
+                </table>
+            </div>
+            <div class="col">
+                <h3>Change</h3>
+                <table class="keys">
+                    <tr>
+                        <td><kbd>a</kbd></td>
+                        <td>add a card after this one</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>e</kbd></td>
+                        <td>edit inline</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>E</kbd></td>
+                        <td>edit in your own editor</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>J</kbd> <kbd>K</kbd></td>
+                        <td>move card down / up</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>s</kbd></td>
+                        <td>start studying</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>y</kbd> <kbd>P</kbd></td>
+                        <td>copy link / open link from clipboard</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>Shift</kbd>+<kbd>N</kbd></td>
+                        <td>new collection</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- 6 -->
+    <section>
+        <div class="eyebrow">Study</div>
+        <h2>Study mode shows one card at a time.</h2>
+        <p class="lead">Press <kbd>s</kbd> in a collection. The question is up first, and you reveal the answer when you
+            are ready.</p>
+        <div class="body">
+            <div class="col">
+                <table class="keys">
+                    <tr>
+                        <td><kbd>space</kbd></td>
+                        <td>show / hide the answer</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>h</kbd> <kbd>l</kbd></td>
+                        <td>previous / next card</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>j</kbd> <kbd>k</kbd></td>
+                        <td>move between the card's resources</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>e</kbd> <kbd>E</kbd></td>
+                        <td>fix a typo now, inline or in your editor</td>
+                    </tr>
+                    <tr>
+                        <td><kbd>D</kbd></td>
+                        <td>delete the current card</td>
+                    </tr>
+                </table>
+            </div>
+            <div class="col">
+                <div class="panel">
+                    <h3>Why it works</h3>
+                    <p class="note" style="font-size:20px">You spot a mistake mid-review, press <kbd>e</kbd>, fix it,
+                        and carry on. Editing and studying live in the same screen, so cards actually get better over
+                        time.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 7 -->
+    <section>
+        <div class="eyebrow">Repetition</div>
+        <h2>Schedule a whole collection, not single cards.</h2>
+        <p class="lead">Open the command line with <kbd>:</kbd> and plan the next pass.</p>
+        <div class="timeline">
+            <div class="tl">
+                <div class="dot">1</div>
+                <b>+2 days</b><span>round 1</span></div>
+            <div class="tl">
+                <div class="dot">2</div>
+                <b>+7 days</b><span>round 2</span></div>
+            <div class="tl">
+                <div class="dot">3</div>
+                <b>+14 days</b><span>round 3</span></div>
+            <div class="tl">
+                <div class="dot">4+</div>
+                <b>+30 days</b><span>every round after</span></div>
+        </div>
+        <div class="body" style="margin-top:14px">
+            <div class="col">
+      <pre><span class="k">:repeat auto</span>    <span class="c"># follow the schedule</span>
+<span class="k">:repeat in 5</span>    <span class="c"># or pick the days</span>
+<span class="k">:delete</span>         <span class="c"># delete collection</span></pre>
+            </div>
+            <div class="col">
+                <p class="note" style="font-size:20px">The <b style="color:var(--text)">Repetitions</b> page lists every
+                    planned collection by date and flags the overdue ones, so the question "what should I review today"
+                    has one answer.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 8 -->
+    <section>
+        <div class="eyebrow">Editing</div>
+        <h2>Edit cards in the editor you already use.</h2>
+        <p class="lead">Press <kbd>E</kbd> on a card. The backend writes it to a plain file, watches it, and pushes
+            every save back to the browser.</p>
+        <div class="flow" style="margin-top:34px">
+            <div class="node hot"><b>Browser</b><span>web app</span></div>
+            <div class="arrow both">sync</div>
+            <div class="node"><b>Backend</b><span>watcher + WebSocket</span></div>
+            <div class="arrow both">files</div>
+            <div class="node"><b>Edit file</b><span>Markdown on disk</span></div>
+            <div class="arrow both">save</div>
+            <div class="node"><b>Your editor</b><span>vim, VS Code, ...</span></div>
+        </div>
+        <div class="body" style="margin-top:34px">
+            <div class="col"><pre><span class="c">&lt;card id&gt;</span>
+<span class="k">---Q---</span>
+What does <span class="s">git rebase --update-refs</span> do?
+<span class="k">---A---</span>
+Moves every branch pointer in the stack along
+with the rebase, so stacked branches stay linear.</pre>
+            </div>
+            <div class="col">
+                <ul class="points" style="font-size:21px;gap:12px">
+                    <li>While the edit file is open, the card in the browser follows it: each save you make is picked up
+                        and shown within a moment.
+                    </li>
+                    <li>Paste a screenshot or file with <kbd>p</kbd> and it is stored as a resource and linked into the
+                        card.
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 9 -->
+    <section>
+        <div class="eyebrow">Getting cards in</div>
+        <h2>Four ways to import, from one card to a whole course.</h2>
+        <div class="cols3" style="grid-template-columns:repeat(2,1fr);gap:18px;margin-top:26px">
+            <div class="panel"><b>Staged import</b>
+                <p>Write or paste cards into the edit file, then pull them into the open collection from the Import
+                    page. Resources referenced with <code>[[name]]</code> are checked before anything is saved.</p>
+            </div>
+            <div class="panel"><b>Bulk create</b>
+                <p>Drop several JSON files at once. Each file becomes one collection, with the cards inside it.</p>
+            </div>
+            <div class="panel"><b>Ask an AI</b>
+                <p>The Import page builds a ready-to-copy prompt (minimum number of cards, optional Mermaid diagrams,
+                    single or multiple collections) that returns JSON in exactly the format the app reads.</p></div>
+            <div class="panel"><b>Let an agent do it</b>
+                <p>The terminal client has commands an AI agent can call to create collections, set cards and attach
+                    resources, with an undo log. A bundled <code>anki-cards</code> skill documents the workflow.</p>
+            </div>
+        </div>
+        <pre style="margin-top:22px"><span class="k">{</span> <span class="s">"cards"</span>: [ <span class="k">{</span> <span
+                class="s">"questionText"</span>: <span class="s">"..."</span>, <span
+                class="s">"answerText"</span>: <span class="s">"..."</span> <span class="k">}</span> ] <span
+                class="k">}</span></pre>
+    </section>
+
+    <!-- 10 -->
+    <section>
+        <div class="eyebrow">Terminal</div>
+        <h2>anki-repl: the same data, from the terminal.</h2>
+        <p class="lead">A Rust client with a full-screen UI and one-shot commands. It talks to the same backend, so the
+            browser and the terminal always agree.</p>
+        <div class="body">
+            <div class="col">
+      <pre><span class="c"># from the repl/ folder: full-screen UI</span>
+make start
+
+<span class="c"># one-shot commands, non-zero exit on failure</span>
+make start ARGS="ls"
+make start ARGS="help"
+
+<span class="c"># install the binary into ~/.cargo/bin</span>
+make install</pre>
+            </div>
+            <div class="col">
+                <ul class="points" style="font-size:21px;gap:12px">
+                    <li><b>For people:</b> browse and edit without opening a browser.</li>
+                    <li><b>For agents:</b> <code>show</code>, <code>set</code>, <code>rm</code>, <code>mv</code>, <code>sort</code>,
+                        <code>find</code>, <code>import</code> and <code>cards --json</code> answer as data.
+                    </li>
+                    <li><b>Safe:</b> <code>log</code> and <code>undo</code> reverse the last 200 agent changes.</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 11 -->
+    <section>
+        <div class="eyebrow">Under the hood</div>
+        <h2>Boring, replaceable parts.</h2>
+        <div class="flow" style="margin-top:34px">
+            <div class="node hot"><b>Web app</b><span>React 19, Vite, TanStack Router, shadcn/ui</span></div>
+            <div class="arrow both">REST + WebSocket</div>
+            <div class="node hot"><b>Backend</b><span>Spring Boot, Kotlin, Java 21</span></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;padding-right:110px">
+            <div class="arrow" style="flex:none;width:2px;min-width:0;height:44px;padding:0"><span
+                    style="display:none"></span></div>
+        </div>
+        <div class="cols3" style="margin-top:0">
+            <div class="panel"><b>PostgreSQL</b>
+                <p>Collections, cards, resource links and repetitions, with Flyway migrations and the Exposed SQL
+                    library.</p></div>
+            <div class="panel"><b>S3 / MinIO</b>
+                <p>Images and assets. MinIO runs locally in Docker, so nothing leaves your machine.</p></div>
+            <div class="panel"><b>Local files</b>
+                <p>The edit file and a folder of bulk resources, which is how your editor and agents plug in.</p></div>
+        </div>
+        <p class="note" style="margin-top:26px">The terminal client (<code>repl/</code>) is a separate Rust crate that
+            only speaks to the backend's HTTP API.</p>
+    </section>
+
+    <!-- 12 -->
+    <section>
+        <div class="eyebrow">Run it</div>
+        <h2>Up and running in a few commands.</h2>
+        <p class="lead">You need Docker, JDK 21, Node with pnpm, and optionally <a
+                href="https://github.com/pvolok/mprocs">mprocs</a>.</p>
+        <div class="body">
+            <div class="col">
+      <pre><span class="c"># postgres + minio, .env, node deps</span>
+make setup
+
+<span class="c"># backend and frontend side by side (mprocs)</span>
+make dev</pre>
+                <p class="note">Open <b style="color:var(--text)">http://localhost:3000</b>. The API listens on port
+                    8090.</p>
+            </div>
+            <div class="col">
+      <pre><span class="c"># no make or mprocs? do it by hand</span>
+docker compose up -d
+./gradlew bootRun
+cd web &amp;&amp; pnpm install &amp;&amp; pnpm dev</pre>
+                <p class="note">Set <code>LOCAL_FILE_PATH</code> and <code>BULK_RESOURCES_DIR</code> in
+                    <code>.env</code>. They are the edit file and the resources folder.</p>
+            </div>
+        </div>
+        <p class="note" style="margin-top:6px">Source, issues and docs: <a href="https://github.com/pochka15/anki">github.com/pochka15/anki</a>
+        </p>
+    </section>
+
+</div>
+
+<div id="hud">
+    <button id="prev" aria-label="Previous slide">&larr;</button>
+    <span id="count"></span>
+    <button id="next" aria-label="Next slide">&rarr;</button>
+</div>
+
+<script>
+    (() => {
+        const stage = document.getElementById("stage");
+        const slides = [...stage.querySelectorAll("section")];
+        const bar = document.getElementById("bar");
+        const count = document.getElementById("count");
+        const prev = document.getElementById("prev");
+        const next = document.getElementById("next");
+        let i = 0;
+
+        const show = (n, push = true) => {
+            i = Math.max(0, Math.min(slides.length - 1, n));
+            slides.forEach((s, k) => s.classList.toggle("active", k === i));
+            slides[i].querySelectorAll("img[data-src]").forEach((im) => {
+                im.src = "";
+                im.src = im.dataset.src;
+            });
+            if (slides[i + 1]) slides[i + 1].querySelectorAll("img[data-src]:not([src])").forEach((im) => {
+                im.src = im.dataset.src;
+            });
+            bar.style.width = ((i + 1) / slides.length) * 100 + "%";
+            count.textContent = `${i + 1} / ${slides.length}`;
+            prev.disabled = i === 0;
+            next.disabled = i === slides.length - 1;
+            if (push) history.replaceState(null, "", "#" + (i + 1));
+        };
+
+        const fit = () => {
+            const s = Math.min(innerWidth / 1280, (innerHeight - 44) / 720);
+            stage.style.transform = `translate(-50%, -50%) scale(${s})`;
+        };
+
+        addEventListener("resize", fit);
+        addEventListener("hashchange", () => show((parseInt(location.hash.slice(1)) || 1) - 1, false));
+        addEventListener("keydown", (e) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            if (["ArrowRight", "ArrowDown", "PageDown", " ", "l", "j"].includes(e.key)) {
+                e.preventDefault();
+                show(i + 1);
+            } else if (["ArrowLeft", "ArrowUp", "PageUp", "h", "k"].includes(e.key)) {
+                e.preventDefault();
+                show(i - 1);
+            } else if (e.key === "Home" || e.key === "g") show(0);
+            else if (e.key === "End" || e.key === "G") show(slides.length - 1);
+        });
+        prev.onclick = () => show(i - 1);
+        next.onclick = () => show(i + 1);
+
+        let x0 = null;
+        addEventListener("touchstart", (e) => {
+            x0 = e.touches[0].clientX;
+        }, {passive: true});
+        addEventListener("touchend", (e) => {
+            if (x0 === null) return;
+            const dx = e.changedTouches[0].clientX - x0;
+            if (Math.abs(dx) > 50) show(i + (dx < 0 ? 1 : -1));
+            x0 = null;
+        });
+
+        document.getElementById("flipcard").addEventListener("click", (e) => e.currentTarget.classList.toggle("on"));
+
+        addEventListener("beforeprint", () => document.querySelectorAll("img[data-src]").forEach((im) => {
+            if (!im.src) im.src = im.dataset.src;
+        }));
+
+        fit();
+        show((parseInt(location.hash.slice(1)) || 1) - 1, false);
+    })();
+</script>
+</body>
+</html>
