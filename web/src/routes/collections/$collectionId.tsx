@@ -36,7 +36,7 @@ import {
 } from "@/lib/shortcuts/window";
 import { cn } from "cn";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Pencil, Trash2 } from "lucide-react";
+import { GraduationCap, Pencil, Trash2 } from "lucide-react";
 import type React from "react";
 import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import classes from "./$collectionId.module.css";
@@ -318,6 +318,7 @@ function CollectionPage() {
         return true;
       }
       if (key === "r") {
+        event.preventDefault();
         setEditCollectionOpened(true);
         return true;
       }
@@ -342,6 +343,19 @@ function CollectionPage() {
             {collection?.name ?? "..."}
           </h2>
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              render={
+                <Link
+                  to="/collections/$collectionId/study"
+                  params={{ collectionId }}
+                  search={{ card: fancy.luaCursor }}
+                />
+              }
+            >
+              <GraduationCap size={12} /> Study (s)
+            </Button>
             <Button
               size="sm"
               variant={isEditing ? "default" : "outline"}
