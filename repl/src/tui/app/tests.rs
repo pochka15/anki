@@ -321,8 +321,10 @@ fn escape_stops_editing() {
 }
 
 #[test]
-fn shortcuts_are_at_the_bottom() {
-    let r = rig("shortcuts", open_state(), vec![cards()]);
+fn question_mark_toggles_the_shortcuts_at_the_bottom() {
+    let mut r = rig("shortcuts", open_state(), vec![cards()]);
+    assert!(!screen(&r.app, 110, 16).contains("[s] park"), "hidden by default");
+    keys(&mut r.app, "?");
     let text = screen(&r.app, 110, 16);
     let last_two: String = text.lines().rev().take(2).collect::<Vec<_>>().join("\n");
     for expected in [
@@ -341,6 +343,8 @@ fn shortcuts_are_at_the_bottom() {
     for gone in ["yank", "pull", "[m]", "[i]", "more"] {
         assert!(!text.contains(gone), "{gone:?} should be gone:\n{text}");
     }
+    keys(&mut r.app, "?");
+    assert!(!screen(&r.app, 110, 16).contains("[s] park"));
 }
 
 #[test]
@@ -360,7 +364,7 @@ fn add_asks_for_the_question_then_starts_editing() {
     keys(&mut r.app, "what is \"x\"?");
     press(&mut r.app, KeyCode::Enter);
     assert!(r.app.entry.is_none());
-    assert_eq!(r.app.status, (Kind::Info, "3a1f0000  /p".into()));
+    assert_eq!(r.app.status, (Kind::Info, "editing 3a1f0000".into()));
     assert!(r.app.editing());
     let requests = r.app.engine.client_requests();
     let create = requests
@@ -406,7 +410,7 @@ fn edit_conflict_asks_before_taking_over() {
     keys(&mut r.app, "y");
     assert!(r.app.overlay.is_none());
     assert!(r.app.editing());
-    assert_eq!(r.app.status, (Kind::Info, "3a1f0000  /p".into()));
+    assert_eq!(r.app.status, (Kind::Info, "editing 3a1f0000".into()));
 }
 
 #[test]
@@ -420,12 +424,144 @@ fn declining_the_takeover_changes_nothing() {
 }
 
 #[test]
-fn ctrl_v_needs_a_card_being_edited() {
-    let mut r = rig("paste-none", open_state(), vec![cards()]);
+fn ctrl_v_outside_editing_parks_through_a_form_in_place_of_the_cards() {
+    let mut r = rig("stash-paste", open_state(), vec![cards()]);
+    *r.clipboard.clip.borrow_mut() = Clip::Text("fn a() {}".into());
     ctrl_v(&mut r.app);
+    let text = screen(&r.app, 100, 20);
+    assert!(
+        text.contains("parking text 1 line") && text.contains("language"),
+        "{text}"
+    );
+    assert!(!text.contains("What is a borrow?"), "{text}");
+    keys(&mut r.app, "first");
+    press(&mut r.app, KeyCode::Enter);
+    let text = screen(&r.app, 100, 20);
+    assert!(text.contains("parked a first snippet"), "{text}");
+    assert!(text.contains("What is a borrow?"), "{text}");
+    assert_eq!(r.app.parked.len(), 1);
+    assert!(!r.app.park_open());
+}
+
+#[test]
+fn the_repl_previews_the_clipboard_after_three_letters_and_parks() {
+    let mut r = rig("repl-park", open_state(), vec![cards()]);
+    *r.clipboard.clip.borrow_mut() = Clip::Text("let answer = 42;\n".repeat(10));
+    keys(&mut r.app, "2pa");
+    assert!(r.app.repl.clip.is_none(), "two letters are not enough");
+    keys(&mut r.app, "r");
+    assert_eq!(r.app.repl.ghost(&[]), "k");
+    let text = screen(&r.app, 100, 20);
+    assert!(
+        text.contains("let answer = 42; let answer = 42; let answer = 42;..."),
+        "{text}"
+    );
+    press(&mut r.app, KeyCode::Tab);
+    assert_eq!(r.app.repl.input, "park");
+    press(&mut r.app, KeyCode::Enter);
+    assert!(r.app.form.is_some());
+    keys(&mut r.app, "loop");
+    press(&mut r.app, KeyCode::Enter);
+    assert!(r.app.repl.focused && r.app.repl.input.is_empty());
+    assert!(screen(&r.app, 100, 20).contains("parked a loop snippet"));
+}
+
+#[test]
+fn park_in_the_repl_refuses_while_a_card_is_edited() {
+    let mut r = rig("repl-park-editing", editing_state(), vec![cards()]);
+    *r.clipboard.clip.borrow_mut() = Clip::Text("secret".into());
+    keys(&mut r.app, "2park");
+    assert!(r.app.repl.clip.is_none(), "nothing to preview");
+    press(&mut r.app, KeyCode::Enter);
     assert!(r.app.form.is_none());
-    assert_eq!(r.app.status.0, Kind::Error);
-    assert!(r.app.status.1.contains("edit a card first"), "{:?}", r.app.status);
+    assert_eq!(r.app.repl.message(), Some((Kind::Error, NO_PARK_WHILE_EDITING)));
+    assert!(r.app.parked.is_empty());
+}
+
+#[test]
+fn escape_and_ctrl_bracket_leave_the_repl_and_keys_go_to_the_cards() {
+    let mut r = rig("repl-focus", open_state(), vec![cards()]);
+    keys(&mut r.app, "2j");
+    assert_eq!((r.app.cursor, r.app.repl.input.as_str()), (0, "j"));
+    press(&mut r.app, KeyCode::Esc);
+    keys(&mut r.app, "j");
+    assert_eq!(r.app.cursor, 1);
+    keys(&mut r.app, "2");
+    ctrl(&mut r.app, '[');
+    assert!(!r.app.repl.focused);
+}
+
+#[test]
+fn the_repl_refuses_an_empty_clipboard_and_unknown_commands() {
+    let mut r = rig("repl-errors", open_state(), vec![cards()]);
+    keys(&mut r.app, "2park");
+    press(&mut r.app, KeyCode::Enter);
+    assert!(r.app.form.is_none());
+    assert_eq!(r.app.repl.message(), Some((Kind::Error, "clipboard is empty")));
+    ctrl(&mut r.app, 'u');
+    keys(&mut r.app, "zzz");
+    press(&mut r.app, KeyCode::Enter);
+    assert_eq!(r.app.repl.message(), Some((Kind::Error, "unknown command: zzz")));
+}
+
+#[test]
+fn cp_path_copies_the_edit_file_path() {
+    let responses = vec![cards(), Fake::ok(r#"{"path":"/x/edit.md"}"#)];
+    let mut r = rig("repl-path", open_state(), responses);
+    keys(&mut r.app, "2cp-");
+    press(&mut r.app, KeyCode::Enter);
+    assert_eq!(*r.clipboard.copied.borrow(), ["/x/edit.md"]);
+    assert!(screen(&r.app, 100, 20).contains("copied /x/edit.md"));
+}
+
+#[test]
+fn tab_completes_unpark_and_a_parked_title() {
+    let mut r = rig("repl-complete", open_state(), vec![cards()]);
+    *r.clipboard.clip.borrow_mut() = Clip::Text("x".into());
+    ctrl_v(&mut r.app);
+    keys(&mut r.app, "borrow loop");
+    press(&mut r.app, KeyCode::Enter);
+    keys(&mut r.app, "2unp");
+    press(&mut r.app, KeyCode::Tab);
+    assert_eq!(r.app.repl.input, "unpark ");
+    keys(&mut r.app, "bor");
+    press(&mut r.app, KeyCode::Tab);
+    assert_eq!(r.app.repl.input, "unpark borrow loop");
+    assert!(screen(&r.app, 100, 20).contains("edit a card first"));
+}
+
+#[test]
+fn unpark_in_the_repl_inserts_into_the_edited_card() {
+    let with_placeholder = file(FILE_1);
+    let responses = vec![
+        cards(),          // App::new
+        cli_session(),    // apply, session check
+        with_placeholder, // edit file
+        Fake::ok("{}"),   // the embed
+        cards(),          // refresh
+    ];
+    let mut r = rig("repl-apply", editing_state(), responses);
+    r.clipboard.clip.replace(Clip::Text("code".into()));
+    keys(&mut r.app, "s");
+    ctrl_v(&mut r.app);
+    keys(&mut r.app, "snippet");
+    press(&mut r.app, KeyCode::Enter);
+    keys(&mut r.app, "s2unpark sni");
+    press(&mut r.app, KeyCode::Enter);
+    assert!(r.app.parked.is_empty(), "{:?}", r.app.repl.message());
+    assert!(r.app.repl.message().unwrap().1.starts_with("applied [[snippet]]"));
+}
+
+#[test]
+fn unpark_picks_by_title_or_number() {
+    let titles = ["alpha", "beta", "bet"];
+    assert_eq!(parked_index("", &titles), None, "all of them");
+    assert_eq!(parked_index("2", &titles), Some(1));
+    assert_eq!(parked_index("bet", &titles), Some(2));
+    assert_eq!(parked_index("al", &titles), Some(0));
+    assert_eq!(parked_index("be", &titles), None);
+    assert_eq!(parked_index("4", &titles), None);
+    assert_eq!(parked_index("", &[]), None);
 }
 
 #[test]
@@ -524,7 +660,7 @@ fn an_empty_clipboard_opens_no_form() {
 #[test]
 fn s_opens_the_park_split_and_ctrl_v_parks_through_a_form() {
     let mut r = rig("park", State::default(), vec![]);
-    keys(&mut r.app, "s");
+    keys(&mut r.app, "?s");
     assert!(r.app.park_open());
     let text = screen(&r.app, 110, 16);
     for expected in [
@@ -583,13 +719,13 @@ fn a_card_action_closes_the_park_split_but_to_browser_does_not() {
 
 #[test]
 fn enter_in_the_park_applies_the_selected_item_and_unparks_it() {
-    let no_placeholder = file("id\n\n----------\n\nno placeholder\n\n----------\n\nA\n\n----------\n");
+    let with_placeholder = file(FILE_1);
     let responses = vec![
-        cards(),        // App::new
-        cli_session(),  // enter: apply, session check
-        no_placeholder, // edit file
-        Fake::ok("{}"), // the embed
-        cards(),        // refresh
+        cards(),          // App::new
+        cli_session(),    // enter: apply, session check
+        with_placeholder, // edit file
+        Fake::ok("{}"),   // the embed
+        cards(),          // refresh
     ];
     let mut r = rig("apply-one", editing_state(), responses);
     r.clipboard.clip.replace(Clip::Text("code".into()));

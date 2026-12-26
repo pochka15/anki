@@ -2,13 +2,16 @@ mod cards;
 mod form;
 mod overlays;
 mod park;
+mod repl;
 mod shortcuts;
 
 use self::cards::draw_cards;
+use self::form::form_lines;
 use self::overlays::{draw_confirm, draw_entry, draw_picker};
 use self::park::draw_park_dialog;
+use self::repl::{HEIGHT as REPL_HEIGHT, draw_repl};
 use self::shortcuts::shortcuts_line;
-use super::app::{App, Overlay};
+use super::app::{App, Form, Overlay, Target};
 use super::text::{Kind, clip};
 use crate::backend::http::Transport;
 use ratatui::Frame;
@@ -66,11 +69,13 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
 
 pub fn draw<T: Transport + 'static>(frame: &mut Frame, app: &App<T>) {
     let entry_height = if app.entry.is_some() { 3 } else { 0 };
-    let [header, body, entry, shortcuts] = Layout::vertical([
+    let shortcuts_height = if app.show_shortcuts { 2 } else { 0 };
+    let [header, body, entry, repl, shortcuts] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(4),
         Constraint::Length(entry_height),
-        Constraint::Length(2),
+        Constraint::Length(REPL_HEIGHT),
+        Constraint::Length(shortcuts_height),
     ])
     .areas(frame.area());
 
@@ -79,6 +84,7 @@ pub fn draw<T: Transport + 'static>(frame: &mut Frame, app: &App<T>) {
     if app.entry.is_some() {
         draw_entry(frame, app, entry);
     }
+    draw_repl(frame, app, repl);
     frame.render_widget(
         Paragraph::new(shortcuts_line(app))
             .wrap(Wrap { trim: true })
@@ -113,8 +119,25 @@ fn draw_header<T: Transport + 'static>(frame: &mut Frame, app: &App<T>, area: Re
 }
 
 fn draw_body<T: Transport + 'static>(frame: &mut Frame, app: &App<T>, area: Rect) {
+    if let Some(form) = app.form.as_ref().filter(|f| f.target == Target::Stash) {
+        return draw_stash(frame, form, area);
+    }
     draw_cards(frame, app, area);
     if app.park_open() {
         draw_park_dialog(frame, app, area);
     }
+}
+
+/// The form of `park`, in the cards' place.
+fn draw_stash(frame: &mut Frame, form: &Form, area: Rect) {
+    let outer = block("park", true);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    let (lines, line, x) = form_lines(form, inner.width as usize, 1);
+    let scroll = line.saturating_sub((inner.height as usize).saturating_sub(1));
+    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
+    frame.set_cursor_position((
+        (inner.x + x).min(inner.right().saturating_sub(1)),
+        inner.y + (line - scroll) as u16,
+    ));
 }

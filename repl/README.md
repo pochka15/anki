@@ -8,6 +8,18 @@ make start ARGS="ls"          # one-shot command (`help` lists them), non-zero e
 make install                  # anki-repl into ~/.cargo/bin
 ```
 
+## Keys for the rare things
+
+`?` shows or hides the key hints at the bottom. `2` focuses the REPL under the cards, `esc` or `ctrl+[` goes back. `tab` takes the dimmed completion, and three
+letters of a command are enough. `ctrl+w`, `ctrl+2`
+or `option+backspace` deletes a word, `ctrl+u` the line, in every input.
+
+| Command             | What                                                                             |
+|---------------------|----------------------------------------------------------------------------------|
+| `park`              | stash the clipboard through a form (previewed first; same as `ctrl+v`, only while no card is edited) |
+| `unpark [n\|title]` | insert one parked resource into the card being edited, or all of them when bare (needs one `$$` each)        |
+| `cp-path`           | copy the edit file path                                                          |
+
 ## For AI agents
 
 `show`, `set`, `rm`, `mv`, `sort`, `find`, `import`, `new-collection`, `set-resource` and `cards --json` work on the collection and

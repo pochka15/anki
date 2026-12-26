@@ -43,7 +43,7 @@ pub(super) fn form_lines(form: &Form, width: usize, indent: usize) -> (Vec<Line<
     }
     let verb = match form.target {
         Target::Insert => "inserts",
-        Target::Park => "parks",
+        Target::Park | Target::Stash => "parks",
     };
     lines.push(Line::from(
         Span::raw(format!("enter {verb} · tab next field · esc cancels")).dim(),

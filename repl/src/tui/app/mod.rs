@@ -4,11 +4,13 @@ mod form;
 mod keys;
 mod park;
 mod picker;
+mod repl;
 #[cfg(test)]
 mod tests;
 
 pub use form::{Form, Target, Toast};
 pub use picker::{Overlay, PickKind, Picker, Retry};
+pub use repl::{Command, HELP, NO_PARK_WHILE_EDITING, Repl, parked_index};
 
 use super::text::Kind;
 use crate::backend::http::Transport;
@@ -33,6 +35,11 @@ pub struct App<T: Transport + 'static> {
     toast: Option<Toast>,
     insert: Option<InsertSession<T>>,
     park: Option<ParkSession>,
+    /// The park form opened without the park dialog, from the repl or ctrl+v.
+    stash: Option<ParkSession>,
+    pub repl: Repl,
+    /// The key hints at the bottom, toggled with `?`.
+    pub show_shortcuts: bool,
     pub cards: Vec<Value>,
     pub cursor: usize,
     pub parked: Vec<ParkItem>,
@@ -68,6 +75,9 @@ impl<T: Transport + 'static> App<T> {
             toast: None,
             insert: None,
             park: None,
+            stash: None,
+            repl: Repl::default(),
+            show_shortcuts: false,
             cards: vec![],
             cursor: 0,
             parked: vec![],
@@ -159,9 +169,19 @@ impl<T: Transport + 'static> App<T> {
         }
     }
 
+    /// `show` for a command that starts editing: the file path after the card id is left to `cp-path`.
+    pub(super) fn show_edit(&mut self, result: Result<String, Failure>, retry: Option<Retry>) {
+        let result = result.map(|text| {
+            let id = text.split_whitespace().next().unwrap_or("");
+            format!("editing {id}")
+        });
+        self.show(result, retry);
+    }
+
     /// Polled: reports a takeover of the edit session by the web.
     pub fn tick(&mut self) {
         self.expire_toast();
+        self.read_preview();
         if let Some(why) = self.engine.sync_session() {
             self.drop_insert();
             self.set_status(Kind::Warn, why);
@@ -183,6 +203,8 @@ impl<T: Transport + 'static> App<T> {
             self.entry_key(key);
         } else if self.form.is_some() {
             self.form_key(key);
+        } else if self.repl.focused {
+            self.repl_key(key);
         } else {
             self.normal_key(key);
         }

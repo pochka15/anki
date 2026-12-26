@@ -13,6 +13,7 @@ use crate::system::config;
 use crate::system::state::{State, Store};
 use serde_json::{Value, json};
 use std::fmt;
+use std::path::Path;
 use std::rc::Rc;
 
 /// Why a command did not happen. One case is a question the UI can ask again with a flag.
@@ -377,6 +378,10 @@ impl<T: Transport + 'static> Engine<T> {
         ))
     }
 
+    pub fn read_clipboard(&self) -> Result<Clip, String> {
+        self.clipboard.read()
+    }
+
     pub fn park_session(&self) -> ParkSession {
         ParkSession::new(self.park.clone(), self.clipboard.clone())
     }
@@ -389,8 +394,8 @@ impl<T: Transport + 'static> Engine<T> {
         Ok(park::drop_nth(&self.park, n)?)
     }
 
-    /// Creates parked item `n` (the first by default) in the card being edited; the server fills the next `$$`, or
-    /// the resource is only added to the list when none is left. The item leaves the park; after a failure it stays.
+    /// Creates parked item `n` (the first by default) in the card being edited, where the server fills the next `$$`.
+    /// Refused when the card has none left. The item leaves the park; after a failure it stays.
     pub fn apply(&mut self, n: Option<&str>) -> Result<String, Failure> {
         let card = self.own_session_card()?;
         let items = self.park.list()?;
@@ -405,8 +410,51 @@ impl<T: Transport + 'static> Engine<T> {
             .checked_sub(1)
             .and_then(|i| items.get(i))
             .ok_or_else(|| format!("no parked item {n} ({} parked)", items.len()))?;
+        if self.placeholders_left()? == 0 {
+            return Err(format!(
+                "no {} left in the card: add one, save the file, then unpark",
+                card_file::PLACEHOLDER
+            )
+            .into());
+        }
+        self.create_parked(path, item)?;
+        Ok(format!(
+            "applied [[{}]] to the first {} in {}",
+            item.title,
+            card_file::PLACEHOLDER,
+            prompt_id(&card)
+        ))
+    }
+
+    /// Creates every parked item in park order, one for each `$$`. Refused unless the two counts are equal; after a
+    /// failure the items not yet created stay parked.
+    pub fn apply_all(&mut self) -> Result<String, Failure> {
+        let card = self.own_session_card()?;
+        let items = self.park.list()?;
+        if items.is_empty() {
+            return Err("nothing parked (park first)".into());
+        }
+        let (total, left) = (items.len(), self.placeholders_left()?);
+        if left != total {
+            return Err(format!(
+                "{total} parked but {left} {} in the saved card: make them match, or unpark one by one",
+                card_file::PLACEHOLDER
+            )
+            .into());
+        }
+        for (done, (path, item)) in items.iter().enumerate() {
+            self.create_parked(path, item)
+                .map_err(|e| format!("{e} ({} left parked)", total - done))?;
+        }
+        Ok(format!("applied all {total} parked to {}", prompt_id(&card)))
+    }
+
+    fn placeholders_left(&self) -> Result<usize, Failure> {
         let file = self.client.get("/api/cards/edit-file", &[])?;
-        let had_placeholder = card_file::placeholders(file["content"].as_str().unwrap_or("")) > 0;
+        Ok(card_file::placeholders(file["content"].as_str().unwrap_or("")))
+    }
+
+    fn create_parked(&self, path: &Path, item: &ParkItem) -> Result<(), Failure> {
         let meta = Meta {
             title: item.title.clone(),
             second: item.second.clone(),
@@ -417,20 +465,7 @@ impl<T: Transport + 'static> Engine<T> {
             Payload::Image(png) => resources::create_image(&self.client, png.clone(), &meta)?,
         };
         self.park.remove(path)?;
-        Ok(if had_placeholder {
-            format!(
-                "applied [[{}]] to the first {} in {}",
-                item.title,
-                card_file::PLACEHOLDER,
-                prompt_id(&card)
-            )
-        } else {
-            format!(
-                "applied [[{}]] (no {} left, only added to the resource list)",
-                item.title,
-                card_file::PLACEHOLDER
-            )
-        })
+        Ok(())
     }
 
     fn position_of(&self, card_id: &str) -> Result<Option<usize>, String> {
@@ -895,15 +930,52 @@ mod tests {
     }
 
     #[test]
-    fn apply_without_a_placeholder_only_adds_the_resource() {
-        let responses = vec![session_of("cli", CARD), file_with(0), Fake::ok("{}")];
+    fn apply_without_a_placeholder_is_refused_and_keeps_the_item_parked() {
+        let responses = vec![session_of("cli", CARD), file_with(0)];
         let mut r = rig("apply-none-left", editing_state(), responses);
-        parked(&r, &[("one", false), ("two", false)]);
+        parked(&r, &[("one", false)]);
         assert_eq!(
             run(&mut r, "apply"),
-            "applied [[one]] (no $$ left, only added to the resource list)\n"
+            "no $$ left in the card: add one, save the file, then unpark\n"
+        );
+        assert!(
+            paths(&r).iter().all(|p| !p.starts_with("POST")),
+            "nothing created"
         );
         assert_eq!(r.engine.park.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn apply_all_fills_one_placeholder_per_parked_item() {
+        let responses = vec![
+            session_of("cli", CARD),
+            file_with(2),
+            Fake::ok("{}"),
+            Fake::ok("{}"),
+        ];
+        let mut r = rig("apply-all", editing_state(), responses);
+        parked(&r, &[("one", false), ("pic", true)]);
+        assert_eq!(r.engine.apply_all().unwrap(), "applied all 2 parked to 3a1f");
+        assert_eq!(
+            paths(&r)[2..],
+            ["POST /api/resources/embeds", "POST /api/resources/images"]
+        );
+        assert!(r.engine.park.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn apply_all_is_refused_when_the_counts_differ() {
+        for (n, placeholders) in [1, 3].into_iter().enumerate() {
+            let responses = vec![session_of("cli", CARD), file_with(placeholders)];
+            let mut r = rig(&format!("apply-all-{n}"), editing_state(), responses);
+            parked(&r, &[("one", false), ("two", false)]);
+            let error = r.engine.apply_all().unwrap_err().to_string();
+            assert!(
+                error.starts_with(&format!("2 parked but {placeholders} $$")),
+                "{error}"
+            );
+            assert_eq!(r.engine.park.list().unwrap().len(), 2);
+        }
     }
 
     #[test]

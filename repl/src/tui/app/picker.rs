@@ -1,5 +1,6 @@
 use super::{App, Kind, card_id, first_line};
 use crate::backend::http::Transport;
+use crate::tui::text::delete_key;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// How many collections the picker lists before anything is typed.
@@ -121,15 +122,15 @@ impl<T: Transport + 'static> App<T> {
                     KeyCode::Char('n') if ctrl => picker.cursor += 1,
                     KeyCode::Up => picker.cursor = picker.cursor.saturating_sub(1),
                     KeyCode::Char('p') if ctrl => picker.cursor = picker.cursor.saturating_sub(1),
-                    KeyCode::Backspace => {
-                        picker.filter.pop();
-                        picker.cursor = 0;
-                    }
                     KeyCode::Char(c) if !ctrl => {
                         picker.filter.push(c);
                         picker.cursor = 0;
                     }
-                    _ => {}
+                    _ => {
+                        if delete_key(&mut picker.filter, key) {
+                            picker.cursor = 0;
+                        }
+                    }
                 }
                 picker.cursor = picker.cursor.min(picker.visible().len().saturating_sub(1));
                 self.overlay = Some(Overlay::Picker(picker));
@@ -140,7 +141,7 @@ impl<T: Transport + 'static> App<T> {
                         Retry::Add { question } => self.engine.add(&question, true),
                         Retry::Edit { id } => self.engine.edit(Some(&id), true),
                     };
-                    self.show(result, None);
+                    self.show_edit(result, None);
                     self.refresh();
                 }
             }

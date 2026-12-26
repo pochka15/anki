@@ -13,6 +13,14 @@ pub(super) fn shortcuts_line<T: Transport + 'static>(app: &App<T>) -> Line<'stat
     if app.form.is_some() {
         return actions_line(&[("enter", "submit"), ("tab", "next field"), ("esc", "cancel")]);
     }
+    if app.repl.focused {
+        return actions_line(&[
+            ("tab", "complete"),
+            ("enter", "run"),
+            ("ctrl+u", "clear"),
+            ("esc", "back to the cards"),
+        ]);
+    }
     if app.park_open() {
         return actions_line(&[
             ("ctrl+v", "paste"),
@@ -32,6 +40,7 @@ pub(super) fn shortcuts_line<T: Transport + 'static>(app: &App<T>) -> Line<'stat
             ("p", "<- from browser"),
             ("r", "reload"),
             ("s", "park"),
+            ("2", "repl"),
             ("esc", "stop editing"),
         ]);
     }
@@ -46,6 +55,7 @@ pub(super) fn shortcuts_line<T: Transport + 'static>(app: &App<T>) -> Line<'stat
         ("p", "<- from browser"),
         ("r", "reload"),
         ("s", "park"),
+        ("2", "repl"),
         ("Q", "quit"),
     ])
 }

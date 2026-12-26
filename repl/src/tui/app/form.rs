@@ -3,6 +3,7 @@ use crate::backend::http::Transport;
 use crate::engine::card_file::PLACEHOLDER;
 use crate::engine::fields::Fields;
 use crate::system::clipboard::Clip;
+use crate::tui::text::delete_key;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,8 @@ pub enum Target {
     Insert,
     /// Into the park list: the form is the right-hand pane of the park dialog.
     Park,
+    /// Into the park list without the dialog: the form takes the cards' place.
+    Stash,
 }
 
 pub const FIELDS: usize = 3;
@@ -63,10 +66,7 @@ impl<T: Transport + 'static> App<T> {
             };
         }
         if !self.editing() {
-            return self.set_status(
-                Kind::Error,
-                "edit a card first (enter), then paste with ctrl+v".into(),
-            );
+            return self.stash();
         }
         if self.insert.is_none() {
             match self.engine.insert_session() {
@@ -109,16 +109,15 @@ impl<T: Transport + 'static> App<T> {
             return;
         };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if delete_key(&mut form.values[form.active], key) {
+            return;
+        }
         match key.code {
             KeyCode::Esc => self.cancel_form(),
             KeyCode::Enter => self.submit_form(),
             KeyCode::Tab | KeyCode::Down => form.active = (form.active + 1) % FIELDS,
             KeyCode::BackTab | KeyCode::Up => form.active = (form.active + FIELDS - 1) % FIELDS,
-            KeyCode::Char('u') if ctrl => form.values[form.active].clear(),
             KeyCode::Char(c) if !ctrl => form.values[form.active].push(c),
-            KeyCode::Backspace => {
-                form.values[form.active].pop();
-            }
             _ => {}
         }
     }
@@ -134,6 +133,10 @@ impl<T: Transport + 'static> App<T> {
                 if let Some(s) = self.park.as_mut() {
                     s.cancel();
                 }
+            }
+            Some(Target::Stash) => {
+                self.stash = None;
+                self.clear_repl();
             }
             None => {}
         }
@@ -171,8 +174,23 @@ impl<T: Transport + 'static> App<T> {
                 .park
                 .as_mut()
                 .map(|s| s.submit_fields(fields).map(|_| format!("parked · {title}"))),
+            Target::Stash => self.stash.as_mut().map(|s| {
+                let kind = match s.pending() {
+                    Some(Clip::Image { .. }) => "image",
+                    _ => "snippet",
+                };
+                s.submit_fields(fields)
+                    .map(|_| format!("parked a {title} {kind}"))
+            }),
         };
         match result {
+            Some(Ok(text)) if target == Target::Stash => {
+                self.form = None;
+                self.stash = None;
+                self.clear_repl();
+                self.repl.say(Kind::Info, text);
+                self.refresh_parked();
+            }
             Some(Ok(text)) => {
                 self.form = None;
                 self.toast = Some(Toast {
@@ -190,7 +208,7 @@ impl<T: Transport + 'static> App<T> {
 }
 
 /// What the form header says about the clipboard, and whether it is text (then the second field is a language).
-fn describe(clip: Option<&Clip>) -> (String, bool) {
+pub(super) fn describe(clip: Option<&Clip>) -> (String, bool) {
     match clip {
         Some(clip) => (clip.preview(), matches!(clip, Clip::Text(_))),
         None => ("nothing".into(), true),

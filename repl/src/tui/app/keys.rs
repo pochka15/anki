@@ -1,5 +1,6 @@
 use super::{App, Entry, Kind, Retry, card_id};
 use crate::backend::http::Transport;
+use crate::tui::text::delete_key;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Lines moved by ctrl+d / ctrl+u.
@@ -19,6 +20,8 @@ impl<T: Transport + 'static> App<T> {
         match key.code {
             KeyCode::Char('Q') => self.quit = true,
             KeyCode::Char('1') => self.open_picker(),
+            KeyCode::Char('2') => self.focus_repl(),
+            KeyCode::Char('?') => self.show_shortcuts = !self.show_shortcuts,
             KeyCode::Char('/') => self.open_card_picker(),
             KeyCode::Char('a') => self.add_entry(),
             KeyCode::Enter if self.park_open() => self.apply_parked(),
@@ -83,7 +86,7 @@ impl<T: Transport + 'static> App<T> {
         self.close_park();
         self.drop_insert();
         let result = self.engine.edit(Some(&id), false);
-        self.show(result, Some(Retry::Edit { id }));
+        self.show_edit(result, Some(Retry::Edit { id }));
         self.refresh();
     }
 
@@ -111,12 +114,11 @@ impl<T: Transport + 'static> App<T> {
         let Some(entry) = self.entry.as_mut() else {
             return;
         };
+        if delete_key(&mut entry.buffer, key) {
+            return;
+        }
         match key.code {
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => entry.buffer.clear(),
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => entry.buffer.push(c),
-            KeyCode::Backspace => {
-                entry.buffer.pop();
-            }
             KeyCode::Esc => self.entry = None,
             KeyCode::Enter => {
                 let Some(entry) = self.entry.take() else {
@@ -124,7 +126,7 @@ impl<T: Transport + 'static> App<T> {
                 };
                 let question = entry.buffer.trim().to_string();
                 let result = self.engine.add(&question, false);
-                self.show(result, Some(Retry::Add { question }));
+                self.show_edit(result, Some(Retry::Add { question }));
                 self.refresh();
                 self.cursor = self.cards.len().saturating_sub(1);
             }

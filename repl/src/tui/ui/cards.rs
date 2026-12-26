@@ -14,7 +14,10 @@ const INDENT: usize = 4;
 /// A card row per card; the form, the "inserted" message or the editing line is slotted in under the card
 /// being edited, which pushes the cards below it down.
 pub(super) fn draw_cards<T: Transport + 'static>(frame: &mut Frame, app: &App<T>, area: Rect) {
-    let outer = block(&format!("cards ({})", app.cards.len()), !app.park_open());
+    let outer = block(
+        &format!("cards ({})", app.cards.len()),
+        !app.park_open() && !app.repl.focused,
+    );
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
     if app.cards.is_empty() {
@@ -42,14 +45,12 @@ pub(super) fn draw_cards<T: Transport + 'static>(frame: &mut Frame, app: &App<T>
         let is_edited = editing.is_some() && editing == card["id"].as_str();
         let faded = editing.is_some() && !is_edited;
         let question = first_line(card);
-        let text = clip(
-            if question.is_empty() {
-                "(no question)"
-            } else {
-                question
-            },
-            width.saturating_sub(2),
-        );
+        let question = if question.is_empty() {
+            "(no question)"
+        } else {
+            question
+        };
+        let text = clip(&format!("{}. {question}", i + 1), width.saturating_sub(2));
         let (marker, style) = if faded {
             ("  ", Style::new().fg(FADED))
         } else if is_cursor || is_edited {

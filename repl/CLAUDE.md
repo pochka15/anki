@@ -10,6 +10,6 @@ methods, errors exit non-zero). Both only call `engine::commands::Engine`.
   `ParkStore`); `resources.rs`, `card_file.rs`, `fields.rs`, `link.rs` are small helpers.
 - `backend/`: `client.rs` and `http.rs`, behind a `Transport` trait; tests use `client::fake::Fake`, never the network.
 - `system/`: clipboard, `~/.anki-repl/state.json`, env config.
-- `tui/`: `app/` state and keys (`mod.rs` state and dispatch, `keys.rs`, `form.rs` paste form, `picker.rs`, `park.rs`,
+- `tui/`: `app/` state and keys (`mod.rs` state and dispatch, `keys.rs`, `form.rs` paste form, `picker.rs`, `park.rs`, `repl.rs` bottom-panel commands,
   `tests.rs`), `ui/` drawing (`mod.rs` plus one file per area), `text.rs` status helpers.
 - When a controller in `../src/main/kotlin/lev1/lev2/anki` changes, check the commands that call it.
