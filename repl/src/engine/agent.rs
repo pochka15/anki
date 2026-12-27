@@ -46,7 +46,7 @@ pub(crate) fn pick(pool: &[Value], token: &str) -> Result<Option<Value>, Failure
 }
 
 /// Every `[[name]]` in the text.
-fn references(text: &str) -> Vec<String> {
+pub(crate) fn references(text: &str) -> Vec<String> {
     let mut found = vec![];
     let mut rest = text;
     while let Some(start) = rest.find("[[") {
@@ -59,7 +59,7 @@ fn references(text: &str) -> Vec<String> {
 }
 
 #[derive(Default)]
-struct Pools {
+pub(crate) struct Pools {
     context: Option<Vec<Value>>,
     all: Option<Vec<Value>>,
 }
@@ -122,7 +122,12 @@ impl<T: Transport + 'static> Engine<T> {
     }
 
     /// Looks `token` up, loading each list of cards at most once per `pools`.
-    fn lookup(&self, token: &str, collection: Option<&str>, pools: &mut Pools) -> Result<Value, Failure> {
+    pub(crate) fn lookup(
+        &self,
+        token: &str,
+        collection: Option<&str>,
+        pools: &mut Pools,
+    ) -> Result<Value, Failure> {
         if pools.context.is_none() {
             let id = match collection {
                 Some(q) => self.find_collection(q)?["id"].as_str().map(String::from),
@@ -268,11 +273,13 @@ impl<T: Transport + 'static> Engine<T> {
         Ok("patch")
     }
 
-    /// Keeps what an operation changed, so `undo` can reverse it. A ledger that cannot be written is only a warning.
-    pub(crate) fn record(&self, op: &str, summary: String, data: Value) {
-        if let Err(e) = self.ledger.append(op, &summary, data) {
-            eprintln!("warning: not logged, undo will not know this: {e}");
-        }
+    /// Keeps what an operation changed, so `undo` can reverse it, and returns its number. A ledger that cannot be
+    /// written is only a warning.
+    pub(crate) fn record(&self, op: &str, summary: String, data: Value) -> Option<u64> {
+        self.ledger
+            .append(op, &summary, data)
+            .map_err(|e| eprintln!("warning: not logged, undo will not know this: {e}"))
+            .ok()
     }
 
     /// Changes the question and/or answer. The card of the edit session goes through the edit file, because the
@@ -1280,6 +1287,160 @@ mod tests {
         );
         r.engine.set(Some("3a1f"), None, &texts, false).unwrap();
         assert!(r.engine.undo(None, true).is_ok());
+    }
+
+    const PATCH_TWO: &str = r#"{"ops":[
+        {"card":"3a1f","op":"replace","field":"answer","old":"A reference","new":"A shared reference"},
+        {"card":"3a1f","op":"append","field":"answer","text":"See also: slices"},
+        {"card":"2222","op":"insert","field":"question","before":"What","text":"Rust:"}
+    ]}"#;
+
+    #[test]
+    fn patch_saves_each_card_once_and_one_undo_reverses_all() {
+        let r = rig(
+            "patch",
+            open_state(),
+            vec![
+                two_cards(),
+                no_session(),
+                Fake::ok("{}"),
+                Fake::ok("{}"),
+                ok(card(
+                    A,
+                    C1,
+                    "What is a borrow?",
+                    "A shared reference\nSee also: slices",
+                    0,
+                )),
+                ok(card(B, C1, "Rust:\nWhat is a move?", "Ownership", 1)),
+                no_session(),
+                Fake::ok("{}"),
+                Fake::ok("{}"),
+            ],
+        );
+        let out = r.engine.patch(PATCH_TWO, None, false, false).unwrap();
+        assert_eq!(
+            out,
+            "3a1f0000 answer\n  - A reference\n  + A shared reference\n  + See also: slices\n\
+             22220000 question\n  + Rust:\n\
+             saved 2 card(s) (log 1, `undo` reverses all)"
+        );
+        assert_eq!(
+            body(&r, 2),
+            json!({"answerText": "A shared reference\nSee also: slices"})
+        );
+        assert_eq!(body(&r, 3), json!({"questionText": "Rust:\nWhat is a move?"}));
+        assert!(
+            r.engine
+                .log(false)
+                .unwrap()
+                .contains("patch  3a1f0000 answer, 22220000 question")
+        );
+
+        let out = r.engine.undo(None, false).unwrap();
+        assert_eq!(out, "undid 1 patch: restored 3a1f0000, 22220000");
+        assert_eq!(body(&r, 7), json!({"answerText": "A reference"}));
+        assert_eq!(body(&r, 8), json!({"questionText": "What is a move?"}));
+    }
+
+    #[test]
+    fn patch_saves_nothing_when_one_op_does_not_fit() {
+        let doc = r#"[{"card":"3a1f","op":"append","field":"answer","text":"x"},
+                      {"card":"2222","op":"replace","field":"answer","old":"nope","new":"y"}]"#;
+        let r = rig("patch-miss", open_state(), vec![two_cards()]);
+        let err = r.engine.patch(doc, None, false, false).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "op 2 (22220000 answer): 'nope' is not in the answer; nothing saved"
+        );
+        assert_eq!(requests(&r), ["GET /api/cards"]);
+        assert_eq!(r.engine.log(false).unwrap(), "nothing logged");
+    }
+
+    #[test]
+    fn patch_dry_run_shows_the_change_without_saving() {
+        let r = rig("patch-dry", open_state(), vec![two_cards(), no_session()]);
+        let out = r.engine.patch(PATCH_TWO, None, true, true).unwrap();
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(out["dry_run"], true);
+        assert_eq!(out["log"], Value::Null);
+        assert_eq!(out["cards"][0]["answer"]["before"], "A reference");
+        assert_eq!(out["cards"][1]["question"]["after"], "Rust:\nWhat is a move?");
+        assert!(!requests(&r).iter().any(|q| q.starts_with("PATCH")));
+        assert_eq!(r.engine.log(false).unwrap(), "nothing logged");
+    }
+
+    #[test]
+    fn patch_refuses_the_card_being_edited() {
+        let r = rig("patch-session", open_state(), vec![two_cards(), session_of(B)]);
+        let err = r
+            .engine
+            .patch(PATCH_TWO, None, false, false)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "22220000 is being edited (run `done` in the TUI first)");
+        assert!(!requests(&r).iter().any(|q| q.starts_with("PATCH")));
+    }
+
+    #[test]
+    fn patch_that_fails_midway_logs_what_was_saved() {
+        let r = rig(
+            "patch-half",
+            open_state(),
+            vec![
+                two_cards(),
+                no_session(),
+                Fake::ok("{}"),
+                Err("connection refused".into()),
+            ],
+        );
+        let err = r
+            .engine
+            .patch(PATCH_TWO, None, false, false)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.ends_with(
+                "saved 1 of 2 cards, then 22220000 failed: connection refused\n\
+                 not saved: 22220000\n\
+                 log entry 1 holds the saved ones; `undo 1` reverses them"
+            ),
+            "{err}"
+        );
+        let log = r.engine.log(false).unwrap();
+        assert!(
+            log.contains("patch  3a1f0000 answer") && !log.contains("2222"),
+            "{log}"
+        );
+    }
+
+    #[test]
+    fn undo_patch_checks_every_card_before_writing_any() {
+        let r = rig(
+            "patch-stale",
+            open_state(),
+            vec![
+                two_cards(),
+                no_session(),
+                Fake::ok("{}"),
+                Fake::ok("{}"),
+                ok(card(
+                    A,
+                    C1,
+                    "What is a borrow?",
+                    "A shared reference\nSee also: slices",
+                    0,
+                )),
+                ok(card(B, C1, "someone edited this", "Ownership", 1)),
+            ],
+        );
+        r.engine.patch(PATCH_TWO, None, false, false).unwrap();
+        let err = r.engine.undo(None, false).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "22220000 was changed after this operation (--force to overwrite)"
+        );
+        assert_eq!(requests(&r).iter().filter(|q| q.starts_with("PATCH")).count(), 2);
     }
 
     #[test]

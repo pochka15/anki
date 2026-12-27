@@ -7,6 +7,7 @@ pub struct Opts {
     pub force: bool,
     pub open: bool,
     pub takeover: bool,
+    pub dry_run: bool,
     /// `-c`: the collection to use instead of the one the TUI has open.
     pub collection: Option<String>,
     pub to: Option<String>,
@@ -30,6 +31,7 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
             "--force" => opts.force = true,
             "--open" => opts.open = true,
             "--takeover" => opts.takeover = true,
+            "--dry-run" => opts.dry_run = true,
             "-c" | "--collection" => opts.collection = Some(value(arg)?),
             "--to" => opts.to = Some(value(arg)?),
             "--parent" => opts.parent = Some(value(arg)?),

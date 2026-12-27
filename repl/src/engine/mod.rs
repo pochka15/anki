@@ -6,5 +6,6 @@ pub mod insert;
 pub mod ledger;
 pub mod link;
 pub mod park;
+pub mod patch;
 pub mod resources;
 pub mod undo;

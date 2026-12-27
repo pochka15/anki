@@ -70,6 +70,7 @@ impl<T: Transport + 'static> Engine<T> {
         };
         let message = match entry.op.as_str() {
             "set" => self.undo_set(&entry.data, force)?,
+            "patch" => self.undo_patch(&entry.data, force)?,
             "rm" => self.undo_rm(&entry.data)?,
             "mv" => self.undo_mv(&entry.data, force)?,
             "sort" => self.undo_sort(&entry.data)?,
@@ -107,6 +108,46 @@ impl<T: Transport + 'static> Engine<T> {
             },
         )?;
         Ok(format!("restored {} ({way})", short_id(id)))
+    }
+
+    /// Checks every card of the entry before writing any, so a card changed since stops the whole undo.
+    fn undo_patch(&self, data: &Value, force: bool) -> Result<String, Failure> {
+        let mut restores = vec![];
+        for item in data["cards"].as_array().cloned().unwrap_or_default() {
+            let before = &item["card"];
+            let id = card_id(before).to_string();
+            let current = self
+                .client
+                .get(&format!("/api/cards/{id}"), &[])
+                .map_err(|_| format!("{} does not exist any more", short_id(&id)))?;
+            let after = item["after"].as_object().cloned().unwrap_or_default();
+            if !force && after.iter().any(|(key, value)| current[key.as_str()] != *value) {
+                return Err(stale(&id));
+            }
+            let mut body = json!({});
+            for key in after.keys() {
+                body[key] = before[key].clone();
+            }
+            restores.push((id, body, current));
+        }
+        self.refuse_session_cards(&restores.iter().map(|r| r.2.clone()).collect::<Vec<_>>())?;
+        let mut done = vec![];
+        for (id, body, _) in &restores {
+            if let Err(e) = self.client.patch(&format!("/api/cards/{id}"), body.clone()) {
+                return Err(format!(
+                    "restored {}, then {} failed: {e} (the entry stays; repeat with --force)",
+                    if done.is_empty() {
+                        "nothing".to_string()
+                    } else {
+                        done.join(", ")
+                    },
+                    short_id(id)
+                )
+                .into());
+            }
+            done.push(short_id(id));
+        }
+        Ok(format!("restored {}", done.join(", ")))
     }
 
     /// Recreates the cards with their texts and resource links; they get new ids.

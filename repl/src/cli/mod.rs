@@ -83,6 +83,11 @@ const HELP: &[(&str, &str, &str)] = &[
         "create a collection (--json prints it); --open also makes it the open one; undo deletes it while empty",
     ),
     (
+        "patch",
+        "[file]",
+        "replace, insert and append in several cards from JSON on stdin or a file, all or nothing; --dry-run, --json; `help patch` for the format",
+    ),
+    (
         "set-resource",
         "<name> --code-file <path>",
         "replace the code of a code resource of the selected card (- is stdin)",
@@ -90,7 +95,7 @@ const HELP: &[(&str, &str, &str)] = &[
     (
         "log",
         "",
-        "what set, rm, mv, sort and import changed, newest first (--json)",
+        "what set, patch, rm, mv, sort and import changed, newest first (--json)",
     ),
     (
         "undo",
@@ -103,6 +108,22 @@ const HELP: &[(&str, &str, &str)] = &[
         "this list (--json); insert and park need the full-screen UI. Cards are ids (prefix) or a position up to 3 digits",
     ),
 ];
+
+const PATCH_HELP: &str = r#"patch [file] [-c <collection>] [--dry-run] [--json]   reads stdin without a file
+
+{"ops": [
+  {"card": "3a1f", "op": "replace", "field": "answer", "old": "exact text", "new": "its replacement"},
+  {"card": "3a1f", "op": "insert",  "field": "answer", "before": "exact text", "text": "a new line"},
+  {"card": "3a1f", "op": "insert",  "field": "answer", "after": "exact text", "text": "a new line"},
+  {"card": "9ec9", "op": "append",  "field": "question", "text": "a new last line"}
+]}
+
+card: id prefix, or a position in the open collection (or -c). field: question or answer.
+The ops run in order, on the text as the server has it, each on the result of the ones before.
+old, before and after must occur exactly once in the field; replace is verbatim, insert and append add a line.
+A replace that removes a [[name]] or $$ is refused unless the op has "drop_refs": true.
+If any op does not fit, nothing is saved. A card being edited in the TUI is refused.
+Each card is saved with one request and one log entry covers them all: `undo` reverses the whole patch."#;
 
 fn help() -> String {
     let label = |(name, args, _): &(&str, &str, &str)| format!("{name} {args}").trim_end().to_string();
@@ -158,6 +179,7 @@ pub fn dispatch<T: Transport + 'static>(engine: &mut Engine<T>, args: &[String])
     let first = rest.first().map(String::as_str);
     let collection = opts.collection.as_deref();
     match command.as_str() {
+        "help" | "?" if first == Some("patch") => Ok(PATCH_HELP.into()),
         "help" | "?" if opts.json => Ok(help_json()),
         "help" | "?" => Ok(help()),
         "ls" if opts.json => engine.ls_json(&rest.join(" ")),
@@ -186,6 +208,12 @@ pub fn dispatch<T: Transport + 'static>(engine: &mut Engine<T>, args: &[String])
             }
             engine.set(first, collection, &texts, opts.json)
         }
+        "patch" => engine.patch(
+            &read_source(first.unwrap_or("-"))?,
+            collection,
+            opts.dry_run,
+            opts.json,
+        ),
         "log" => engine.log(opts.json),
         "undo" => engine.undo(first, opts.force),
         "rm" => engine.rm(rest, collection, opts.yes, opts.json),

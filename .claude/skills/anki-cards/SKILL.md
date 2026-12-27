@@ -93,7 +93,9 @@ results as data; `anki-repl help --json` lists every command.
 anki-repl cards --json            # full cards of the open collection (ids, texts, resourceLinks)
 anki-repl show [card] --json      # one card with its resources (default: the card selected in the TUI)
 anki-repl find <text> --json      # across all collections (-c <name> limits it)
-anki-repl set <card> --q "..." --a "..."      # or --q-file/--a-file <path>, "-" is stdin
+anki-repl patch --dry-run < ops.json          # small edits to one or many cards (see below); shows the diff only
+anki-repl patch < ops.json                    # ... and saves them
+anki-repl set <card> --q "..." --a "..."      # rewrite a whole text; or --q-file/--a-file <path>, "-" is stdin
 anki-repl set-resource <name> --code-file f   # replace a code/diff resource of the selected card
 anki-repl mv <card>... --to <collection>      # to the end of another collection
 anki-repl sort <card>...                      # these first, in this order; the rest follow
@@ -101,7 +103,7 @@ anki-repl rm <card>... --yes                  # without --yes it only lists what
 anki-repl import < cards.json                 # same JSON schema as above, into the open collection
 anki-repl import --to <name> < cards.json     # ... or into another one, the TUI keeps its collection
 anki-repl new-collection <name> --parent <p>  # create a collection (--json prints it, --open makes it the open one)
-anki-repl log                                 # what set/rm/mv/sort/import changed, newest first
+anki-repl log                                 # what set/patch/rm/mv/sort/import changed, newest first
 anki-repl undo [n]                            # reverse entry n (default: the latest)
 ```
 
@@ -109,9 +111,9 @@ anki-repl undo [n]                            # reverse entry n (default: the la
   position: positions shift after a delete or a move. A number of up to three
   digits is a position in the open collection.
 - If the user has the card open in the edit session, `set` goes through the
-  edit file so their editor reloads it; `rm` and `mv` refuse that card until
-  they run `done` in the TUI.
-- Every `set`, `rm`, `mv`, `sort` and `import` is logged with the cards as
+  edit file so their editor reloads it; `patch`, `rm` and `mv` refuse that
+  card until they run `done` in the TUI.
+- Every `set`, `patch`, `rm`, `mv`, `sort` and `import` is logged with the cards as
   they were, also across sessions. `undo` reverses one; it refuses a card
   that was changed again afterwards unless you pass `--force`. An undone `rm`
   recreates the card with a **new id**. Tell the user that `anki-repl undo`
@@ -125,6 +127,37 @@ anki-repl undo [n]                            # reverse entry n (default: the la
   you mean. `undo` on a new collection deletes it only while it is still empty.
 - `import` fails before creating anything when a `[[name]]` file is missing
   from the bulk resources directory.
+
+### Editing part of a card: `patch`
+
+Prefer `patch` over `set` when you change a sentence, add a line or fix a few
+cards: you send only the change, not the whole text, and a JSON file avoids
+shell quoting. Write the ops to a file (or pipe them on stdin):
+
+```json
+{"ops": [
+  {"card": "0a636312", "op": "replace", "field": "answer", "old": "exact text", "new": "its replacement"},
+  {"card": "0a636312", "op": "insert",  "field": "answer", "before": "exact text", "text": "a new line"},
+  {"card": "0a636312", "op": "insert",  "field": "answer", "after": "exact text",  "text": "a new line"},
+  {"card": "9ec9f8fe", "op": "append",  "field": "question", "text": "a new last line"}
+]}
+```
+
+- `field` is `question` or `answer`. Ops run in order, each on the result of
+  the ones before, against the text **as the server has it** (read it with
+  `show <card> --json` first and copy `old`/`before`/`after` from it exactly).
+- `old`, `before` and `after` must occur **exactly once** in the field; give
+  more of the surrounding text when a phrase repeats. `replace` is verbatim;
+  `insert` and `append` add a line of their own (no `\n` needed).
+- If any op does not fit, **nothing is saved** and the error names the op;
+  fix that op and run the whole patch again.
+- A `replace` that removes a `[[name]]` or `$$` is refused; add
+  `"drop_refs": true` to that op only when removing it is the point.
+- Run with `--dry-run` first when the change is not trivial; `--json` gives
+  the before and after texts. One `patch` is one log entry: `undo` reverses
+  all its cards together. If the server fails midway, the error says which
+  cards were saved and `undo <n>` reverses exactly those.
+- Use `set` when you rewrite most of a text.
 
 ## Mode A — stage cards for the collection currently open in the app
 
