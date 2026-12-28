@@ -3,6 +3,7 @@
 //! in the open collection.
 
 use crate::backend::http::Transport;
+use crate::engine::attach::{check_linked, markers};
 use crate::engine::card_file;
 use crate::engine::commands::{Engine, Failure, name_of, short_id, truncate};
 use serde_json::{Value, json};
@@ -45,15 +46,21 @@ pub(crate) fn pick(pool: &[Value], token: &str) -> Result<Option<Value>, Failure
     }
 }
 
-/// Every `[[name]]` in the text.
+/// A name is not empty and has no `]`, so `[[]]` and `[[0, 1], [2, 3]]` are plain text.
+///
+/// Keep in sync with `REFERENCE_REGEX` in BulkCardService.kt and web/src/lib/references.ts.
 pub(crate) fn references(text: &str) -> Vec<String> {
     let mut found = vec![];
     let mut rest = text;
     while let Some(start) = rest.find("[[") {
         let after = &rest[start + 2..];
-        let Some(end) = after.find("]]") else { break };
-        found.push(after[..end].to_string());
-        rest = &after[end + 2..];
+        let Some(end) = after.find(']') else { break };
+        if end > 0 && after[end..].starts_with("]]") {
+            found.push(after[..end].to_string());
+            rest = &after[end + 2..];
+        } else {
+            rest = &rest[start + 1..];
+        }
     }
     found
 }
@@ -289,6 +296,8 @@ impl<T: Transport + 'static> Engine<T> {
         token: Option<&str>,
         collection: Option<&str>,
         texts: &Texts,
+        allow_missing: bool,
+        dry_run: bool,
         json: bool,
     ) -> Result<String, Failure> {
         if texts.question.is_none() && texts.answer.is_none() {
@@ -296,7 +305,45 @@ impl<T: Transport + 'static> Engine<T> {
         }
         let card = self.find_card(token, collection)?;
         let id = card_id(&card).to_string();
-        let via = self.write_texts(&id, texts)?;
+        let text_or_old = |new: &Option<String>, key: &str| {
+            new.clone()
+                .unwrap_or_else(|| card[key].as_str().unwrap_or("").to_string())
+        };
+        let question = text_or_old(&texts.question, "questionText");
+        let answer = text_or_old(&texts.answer, "answerText");
+        let has_references = !references(&question).is_empty() || !references(&answer).is_empty();
+        let in_file = if has_references && self.session_card()?.as_deref() == Some(id.as_str()) {
+            let path = self.edit_file_path()?;
+            let content = std::fs::read_to_string(&path).map_err(|e| format!("reading {path}: {e}"))?;
+            Some(card_file::resource_names(&content, &id))
+        } else {
+            None
+        };
+        let linking = self.linking(&card, &question, &answer, in_file.as_deref(), allow_missing)?;
+        if in_file.is_some() && !linking.link.is_empty() {
+            return Err(format!(
+                "{} is being edited, so {} cannot be linked (run `done` in the TUI first); nothing saved",
+                short_id(&id),
+                markers(&linking.link)
+            )
+            .into());
+        }
+        let mut saved = None;
+        let via = if dry_run {
+            "dry run, nothing saved"
+        } else if linking.link.is_empty() {
+            self.write_texts(&id, texts)?
+        } else {
+            let mut body = json!({"addResourcesFromBulkDir": linking.link});
+            if let Some(q) = &texts.question {
+                body["questionText"] = json!(q);
+            }
+            if let Some(a) = &texts.answer {
+                body["answerText"] = json!(a);
+            }
+            saved = Some(self.client.patch(&format!("/api/cards/{id}"), body)?);
+            "patch"
+        };
         let change = |field: &str, new: &Option<String>| {
             new.as_ref().map(|new| {
                 (
@@ -318,13 +365,25 @@ impl<T: Transport + 'static> Engine<T> {
             after[format!("{field}Text")] = json!(new);
         }
         let fields: Vec<&str> = changes.iter().map(|(f, _, _)| f.as_str()).collect();
-        self.record(
-            "set",
-            format!("{} {}", short_id(&id), fields.join("+")),
-            json!({"card": card, "after": after}),
-        );
+        if let Some(saved) = &saved {
+            after["resourceLinks"] = saved["resourceLinks"].clone();
+        }
+        if !dry_run {
+            self.record(
+                "set",
+                format!("{} {}", short_id(&id), fields.join("+")),
+                json!({"card": card, "after": after}),
+            );
+        }
+        if let Some(saved) = &saved {
+            check_linked(&card, saved, &linking)?;
+        }
         if json {
-            let mut out = json!({"id": id, "via": via});
+            let mut out =
+                json!({"id": id, "via": via, "linked": linking.link, "unresolved": linking.unresolved});
+            if !linking.deferred.is_empty() {
+                out["not_linked_while_editing"] = json!(linking.deferred);
+            }
             for (field, before, after) in &changes {
                 out[field] = json!({"before": before, "after": after});
             }
@@ -350,6 +409,7 @@ impl<T: Transport + 'static> Engine<T> {
                 ));
             }
         }
+        lines.extend(linking.lines(&id, dry_run));
         Ok(lines.join("\n"))
     }
 
@@ -669,13 +729,8 @@ impl<T: Transport + 'static> Engine<T> {
             .filter(|n| !available.contains(&n.as_str()))
             .collect();
         if !missing.is_empty() {
-            let dir = self.client.get("/api/resources/bulk-dir-path", &[])?;
-            return Err(format!(
-                "missing resource file(s): {} (put them in {}, named <name>.<extension>)",
-                missing.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", "),
-                dir["path"].as_str().unwrap_or("the bulk resources directory")
-            )
-            .into());
+            let missing: Vec<String> = missing.into_iter().cloned().collect();
+            return Err(self.missing_files(&missing)?.into());
         }
         let created = self.client.post(
             "/api/cards/bulk",
@@ -856,6 +911,8 @@ mod tests {
     #[test]
     fn references_are_found_between_double_brackets() {
         assert_eq!(references("see [[a]] and [[b c]] [[open"), ["a", "b c"]);
+        assert!(references("x = [[]] and [[0, 1], [2, 3]]").is_empty());
+        assert_eq!(references("[[1], [[a]]"), ["a"]);
     }
 
     #[test]
@@ -920,7 +977,10 @@ mod tests {
             answer: Some("A shared reference".into()),
             ..Texts::default()
         };
-        let out = r.engine.set(Some("3a1f"), None, &texts, false).unwrap();
+        let out = r
+            .engine
+            .set(Some("3a1f"), None, &texts, false, false, false)
+            .unwrap();
         assert_eq!(
             out,
             "3a1f0000 patch\nanswer:\n  - A reference\n  + A shared reference"
@@ -957,7 +1017,10 @@ mod tests {
             question: Some("New Q".into()),
             ..Texts::default()
         };
-        let out = r.engine.set(Some("3a1f"), None, &texts, true).unwrap();
+        let out = r
+            .engine
+            .set(Some("3a1f"), None, &texts, false, false, true)
+            .unwrap();
         let out: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(out["via"], "edit-file");
         assert_eq!(out["question"]["after"], "New Q");
@@ -973,7 +1036,11 @@ mod tests {
     #[test]
     fn set_needs_a_text() {
         let r = rig("set-none", open_state(), vec![]);
-        assert!(r.engine.set(Some("1"), None, &Texts::default(), false).is_err());
+        assert!(
+            r.engine
+                .set(Some("1"), None, &Texts::default(), false, false, false)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1232,7 +1299,9 @@ mod tests {
             answer: Some("A shared reference".into()),
             ..Texts::default()
         };
-        r.engine.set(Some("3a1f"), None, &texts, false).unwrap();
+        r.engine
+            .set(Some("3a1f"), None, &texts, false, false, false)
+            .unwrap();
         let log = r.engine.log(false).unwrap();
         assert!(
             log.contains("1") && log.contains("set    3a1f0000 answer"),
@@ -1265,7 +1334,9 @@ mod tests {
             open_state(),
             vec![two_cards(), no_session(), Fake::ok("{}"), changed()],
         );
-        r.engine.set(Some("3a1f"), None, &texts, false).unwrap();
+        r.engine
+            .set(Some("3a1f"), None, &texts, false, false, false)
+            .unwrap();
         let err = r.engine.undo(None, false).unwrap_err().to_string();
         assert_eq!(
             err,
@@ -1285,7 +1356,9 @@ mod tests {
                 Fake::ok("{}"),
             ],
         );
-        r.engine.set(Some("3a1f"), None, &texts, false).unwrap();
+        r.engine
+            .set(Some("3a1f"), None, &texts, false, false, false)
+            .unwrap();
         assert!(r.engine.undo(None, true).is_ok());
     }
 
@@ -1318,7 +1391,7 @@ mod tests {
                 Fake::ok("{}"),
             ],
         );
-        let out = r.engine.patch(PATCH_TWO, None, false, false).unwrap();
+        let out = r.engine.patch(PATCH_TWO, None, false, false, false).unwrap();
         assert_eq!(
             out,
             "3a1f0000 answer\n  - A reference\n  + A shared reference\n  + See also: slices\n\
@@ -1348,7 +1421,11 @@ mod tests {
         let doc = r#"[{"card":"3a1f","op":"append","field":"answer","text":"x"},
                       {"card":"2222","op":"replace","field":"answer","old":"nope","new":"y"}]"#;
         let r = rig("patch-miss", open_state(), vec![two_cards()]);
-        let err = r.engine.patch(doc, None, false, false).unwrap_err().to_string();
+        let err = r
+            .engine
+            .patch(doc, None, false, false, false)
+            .unwrap_err()
+            .to_string();
         assert_eq!(
             err,
             "op 2 (22220000 answer): 'nope' is not in the answer; nothing saved"
@@ -1360,7 +1437,7 @@ mod tests {
     #[test]
     fn patch_dry_run_shows_the_change_without_saving() {
         let r = rig("patch-dry", open_state(), vec![two_cards(), no_session()]);
-        let out = r.engine.patch(PATCH_TWO, None, true, true).unwrap();
+        let out = r.engine.patch(PATCH_TWO, None, false, true, true).unwrap();
         let out: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(out["dry_run"], true);
         assert_eq!(out["log"], Value::Null);
@@ -1375,7 +1452,7 @@ mod tests {
         let r = rig("patch-session", open_state(), vec![two_cards(), session_of(B)]);
         let err = r
             .engine
-            .patch(PATCH_TWO, None, false, false)
+            .patch(PATCH_TWO, None, false, false, false)
             .unwrap_err()
             .to_string();
         assert_eq!(err, "22220000 is being edited (run `done` in the TUI first)");
@@ -1396,7 +1473,7 @@ mod tests {
         );
         let err = r
             .engine
-            .patch(PATCH_TWO, None, false, false)
+            .patch(PATCH_TWO, None, false, false, false)
             .unwrap_err()
             .to_string();
         assert!(
@@ -1434,7 +1511,7 @@ mod tests {
                 ok(card(B, C1, "someone edited this", "Ownership", 1)),
             ],
         );
-        r.engine.patch(PATCH_TWO, None, false, false).unwrap();
+        r.engine.patch(PATCH_TWO, None, false, false, false).unwrap();
         let err = r.engine.undo(None, false).unwrap_err().to_string();
         assert_eq!(
             err,
@@ -1703,5 +1780,277 @@ mod tests {
         r.engine.import(content, Some("kotlin"), false).unwrap();
         assert_eq!(body(&r, 2)["collectionId"], C2);
         assert_eq!(r.engine.state().collection_id.as_deref(), Some(C1));
+    }
+
+    fn answer(text: &str) -> Texts {
+        Texts {
+            answer: Some(text.into()),
+            ..Texts::default()
+        }
+    }
+
+    fn bulk(names: &[&str]) -> Result<Response, String> {
+        ok(json!({ "names": names }))
+    }
+
+    fn no_resources() -> Result<Response, String> {
+        ok(json!({ "items": [] }))
+    }
+
+    fn linked_card(text: &str) -> Value {
+        let mut saved = card(A, C1, "What is a borrow?", text, 0);
+        saved["resourceLinks"] = json!([{"id": "e1", "source": "asset"}]);
+        saved
+    }
+
+    #[test]
+    fn set_links_a_bulk_file_and_undo_removes_the_link() {
+        let r = rig(
+            "set-link",
+            open_state(),
+            vec![
+                two_cards(),
+                no_session(),
+                no_resources(),
+                bulk(&["shot"]),
+                ok(linked_card("see [[shot]]")),
+                ok(linked_card("see [[shot]]")),
+                no_session(),
+                Fake::ok("{}"),
+            ],
+        );
+        let out = r
+            .engine
+            .set(Some("3a1f"), None, &answer("see [[shot]]"), false, false, false)
+            .unwrap();
+        assert!(out.ends_with("3a1f0000 linked [[shot]]"), "{out}");
+        assert_eq!(
+            body(&r, 4),
+            json!({"answerText": "see [[shot]]", "addResourcesFromBulkDir": ["shot"]})
+        );
+        r.engine.undo(None, false).unwrap();
+        assert_eq!(
+            body(&r, 7),
+            json!({"answerText": "A reference", "resourceLinks": []})
+        );
+    }
+
+    #[test]
+    fn set_refuses_a_new_name_without_a_file_and_an_old_server_is_reported() {
+        let dir = ok(json!({"path": "/bulk"}));
+        let r = rig(
+            "set-missing",
+            open_state(),
+            vec![two_cards(), no_session(), no_resources(), bulk(&[]), dir],
+        );
+        let err = r
+            .engine
+            .set(Some("3a1f"), None, &answer("[[nope]]"), false, false, false)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.starts_with("missing resource file(s): nope") && err.ends_with("nothing saved"),
+            "{err}"
+        );
+
+        let r = rig(
+            "set-old-server",
+            open_state(),
+            vec![
+                two_cards(),
+                no_session(),
+                no_resources(),
+                bulk(&["shot"]),
+                ok(card(A, C1, "What is a borrow?", "[[shot]]", 0)),
+            ],
+        );
+        let err = r
+            .engine
+            .set(Some("3a1f"), None, &answer("[[shot]]"), false, false, false)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("restart the backend"), "{err}");
+    }
+
+    #[test]
+    fn patch_links_new_names_warns_about_old_ones_and_dry_run_saves_nothing() {
+        let pool = || cards(vec![card(A, C1, "Q", "old [[gone]]", 0)]);
+        let doc = r#"[{"card":"3a1f","op":"append","field":"answer","text":"[[shot]]"}]"#;
+        let r = rig(
+            "patch-link-dry",
+            open_state(),
+            vec![pool(), no_resources(), bulk(&["shot"]), no_session()],
+        );
+        let out = r.engine.patch(doc, None, false, true, false).unwrap();
+        assert!(out.contains("would upload and link [[shot]]"), "{out}");
+        assert!(out.contains("no resource or file for [[gone]]"), "{out}");
+        assert_eq!(requests(&r).len(), 4);
+
+        let r = rig(
+            "patch-link",
+            open_state(),
+            vec![
+                pool(),
+                no_resources(),
+                bulk(&["shot"]),
+                no_session(),
+                ok(linked_card("old [[gone]]\n[[shot]]")),
+            ],
+        );
+        r.engine.patch(doc, None, false, false, false).unwrap();
+        assert_eq!(body(&r, 4)["addResourcesFromBulkDir"], json!(["shot"]));
+    }
+
+    #[test]
+    fn attach_uploads_the_file_and_appends_its_name_to_the_card_as_it_is_after_the_upload() {
+        let mut changed = card(A, C1, "What is a borrow?", "Edited meanwhile", 0);
+        changed["resourceLinks"] = json!([{"id": "e1", "source": "embedded"}]);
+        let r = rig(
+            "attach",
+            open_state(),
+            vec![
+                two_cards(),
+                no_session(),
+                no_resources(),
+                ok(json!({"id": "a1"})),
+                ok(changed),
+                Fake::ok("{}"),
+            ],
+        );
+        let file = r.dir.join("shot.png");
+        std::fs::write(&file, [0x89, 0x50]).unwrap();
+        let out = r
+            .engine
+            .attach(Some("3a1f"), file.to_str(), None, None, false, false)
+            .unwrap();
+        assert_eq!(out, "3a1f0000 linked [[shot]]");
+        assert_eq!(requests(&r)[3], "POST /api/assets");
+        assert_eq!(
+            body(&r, 5),
+            json!({"answerText": "Edited meanwhile\n[[shot]]", "resourceLinks": [
+                {"id": "e1", "source": "embedded"}, {"id": "a1", "source": "asset"}
+            ]})
+        );
+    }
+
+    #[test]
+    fn attach_refuses_an_image_name_that_breaks_the_upload_header() {
+        let r = rig("attach-quote", open_state(), vec![]);
+        let file = r.dir.join("a \"big\" one.png");
+        std::fs::write(&file, [0x89]).unwrap();
+        let err = r
+            .engine
+            .attach(Some("3a1f"), file.to_str(), None, None, false, false)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("rename the file"), "{err}");
+        assert!(requests(&r).is_empty());
+    }
+
+    #[test]
+    fn allow_missing_saves_brackets_that_are_not_a_file() {
+        let text = "Use [[ -f x ]] to test a file";
+        let r = rig(
+            "set-allow",
+            open_state(),
+            vec![
+                two_cards(),
+                no_session(),
+                no_resources(),
+                bulk(&[]),
+                no_session(),
+                Fake::ok("{}"),
+            ],
+        );
+        let out = r
+            .engine
+            .set(Some("3a1f"), None, &answer(text), true, false, false)
+            .unwrap();
+        assert!(out.contains("no resource or file for [[ -f x ]]"), "{out}");
+        assert_eq!(body(&r, 5), json!({ "answerText": text }));
+
+        let doc = r#"[{"card":"3a1f","op":"append","field":"answer","text":"[[nodiscard]]"}]"#;
+        let r = rig(
+            "patch-allow",
+            open_state(),
+            vec![
+                two_cards(),
+                no_resources(),
+                bulk(&[]),
+                no_session(),
+                Fake::ok("{}"),
+            ],
+        );
+        r.engine.patch(doc, None, true, false, false).unwrap();
+        assert_eq!(body(&r, 4), json!({"answerText": "A reference\n[[nodiscard]]"}));
+    }
+
+    #[test]
+    fn set_on_the_edited_card_knows_the_file_and_only_refuses_names_it_adds() {
+        let run = |name: &str, texts: Texts, dry_run: bool| {
+            let mut r = rig(name, open_state(), vec![]);
+            let file = r.dir.join("edit.md");
+            let sep = "\n\n----------\n\n";
+            std::fs::write(
+                &file,
+                format!("{A}{sep}Q{sep}old [[shot]]{sep}embedded;e1;query\n"),
+            )
+            .unwrap();
+            let path = || ok(json!({ "path": file.to_str().unwrap() }));
+            r.engine = Engine::new(
+                Fake::new(vec![
+                    cards(vec![card(A, C1, "Q", "old [[shot]]", 0)]),
+                    session_of(A),
+                    path(),
+                    no_resources(),
+                    bulk(&["shot", "new"]),
+                    session_of(A),
+                    path(),
+                ]),
+                Store::new(&r.dir),
+                Rc::new(FakeClipboard::new(Clip::Empty)),
+            );
+            let out = r.engine.set(Some("3a1f"), None, &texts, false, dry_run, false);
+            (
+                out.map_err(|e| e.to_string()),
+                std::fs::read_to_string(&file).unwrap(),
+            )
+        };
+        let question = |text: &str| Texts {
+            question: Some(text.into()),
+            ..Texts::default()
+        };
+        // `query` is only in the edit file so far, `shot` was in the text before.
+        let (out, file) = run("edit-old", question("see [[query]]"), false);
+        assert!(out.unwrap().contains("[[shot]] not linked while"));
+        assert!(file.contains("see [[query]]"));
+        for dry_run in [false, true] {
+            let (out, file) = run("edit-new", question("[[new]]"), dry_run);
+            assert!(out.unwrap_err().contains("[[new]] cannot be linked"));
+            assert!(!file.contains("[[new]]"));
+        }
+    }
+
+    #[test]
+    fn attach_refuses_the_edited_card_and_a_name_the_card_has() {
+        let held = ok(json!({"items":[{"kind":"asset","filename":"shot.jpg"}]}));
+        for (name, responses, expected) in [
+            ("attach-edit", vec![two_cards(), session_of(A)], "being edited"),
+            (
+                "attach-twice",
+                vec![two_cards(), no_session(), held],
+                "already has a resource [[shot]]",
+            ),
+        ] {
+            let r = rig(name, open_state(), responses);
+            let file = r.dir.join("shot.png");
+            std::fs::write(&file, [0x89]).unwrap();
+            let err = r
+                .engine
+                .attach(Some("3a1f"), file.to_str(), None, None, false, false)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(expected), "{err}");
+        }
     }
 }

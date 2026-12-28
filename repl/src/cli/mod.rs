@@ -54,7 +54,7 @@ const HELP: &[(&str, &str, &str)] = &[
     (
         "set",
         "[card]",
-        "change a card: --q/--a text or --q-file/--a-file path (- is stdin); the card being edited goes via the edit file",
+        "change a card: --q/--a text or --q-file/--a-file path (- is stdin), --dry-run; new [[name]] files are linked from the bulk dir (--allow-missing saves names without a file); the card being edited goes via the edit file",
     ),
     ("rm", "<card>...", "delete cards, only with --yes"),
     (
@@ -65,7 +65,7 @@ const HELP: &[(&str, &str, &str)] = &[
     (
         "sort",
         "<card>...",
-        "these cards first in this order, the others after them in the open collection",
+        "these cards first in this order, the others after them in the open collection (or -c <name>, which stays closed)",
     ),
     (
         "find",
@@ -85,7 +85,12 @@ const HELP: &[(&str, &str, &str)] = &[
     (
         "patch",
         "[file]",
-        "replace, insert and append in several cards from JSON on stdin or a file, all or nothing; --dry-run, --json; `help patch` for the format",
+        "replace, insert and append in several cards from JSON on stdin or a file, all or nothing; links new [[name]] files; --allow-missing, --dry-run, --json; `help patch` for the format",
+    ),
+    (
+        "attach",
+        "<card> <file>",
+        "upload an image or code file from any path and append [[name]] to the answer (--field question); --dry-run",
     ),
     (
         "set-resource",
@@ -95,7 +100,7 @@ const HELP: &[(&str, &str, &str)] = &[
     (
         "log",
         "",
-        "what set, patch, rm, mv, sort and import changed, newest first (--json)",
+        "what set, patch, attach, rm, mv, sort and import changed, newest first (--json)",
     ),
     (
         "undo",
@@ -122,6 +127,8 @@ card: id prefix, or a position in the open collection (or -c). field: question o
 The ops run in order, on the text as the server has it, each on the result of the ones before.
 old, before and after must occur exactly once in the field; replace is verbatim, insert and append add a line.
 A replace that removes a [[name]] or $$ is refused unless the op has "drop_refs": true.
+A [[name]] without a resource is uploaded from the bulk dir and linked; one the ops add must have a file there,
+unless you pass --allow-missing (for text such as bash `[[ -f x ]]`).
 If any op does not fit, nothing is saved. A card being edited in the TUI is refused.
 Each card is saved with one request and one log entry covers them all: `undo` reverses the whole patch."#;
 
@@ -206,11 +213,27 @@ pub fn dispatch<T: Transport + 'static>(engine: &mut Engine<T>, args: &[String])
             if opts.q_file.as_deref() == Some("-") && opts.a_file.as_deref() == Some("-") {
                 return Err("only one of --q-file and --a-file can read stdin".into());
             }
-            engine.set(first, collection, &texts, opts.json)
+            engine.set(
+                first,
+                collection,
+                &texts,
+                opts.allow_missing,
+                opts.dry_run,
+                opts.json,
+            )
         }
+        "attach" => engine.attach(
+            first,
+            rest.get(1).map(String::as_str),
+            opts.field.as_deref(),
+            collection,
+            opts.dry_run,
+            opts.json,
+        ),
         "patch" => engine.patch(
             &read_source(first.unwrap_or("-"))?,
             collection,
+            opts.allow_missing,
             opts.dry_run,
             opts.json,
         ),

@@ -32,6 +32,21 @@ pub fn with_texts(
     Some(parts.join(SEP))
 }
 
+/// A resource line is `kind;id;name`.
+pub fn resource_names(content: &str, card_id: &str) -> Vec<String> {
+    let parts: Vec<&str> = content.split(SEP).collect();
+    if parts.len() < 4 || parts[0].trim() != card_id {
+        return vec![];
+    }
+    parts[3]
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with("//"))
+        .filter_map(|line| line.splitn(3, ';').nth(2))
+        .map(String::from)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,6 +60,13 @@ mod tests {
             0
         );
         assert_eq!(placeholders(""), 0);
+    }
+
+    #[test]
+    fn resource_names_come_from_the_lines_of_this_card() {
+        let file = "id1\n\n----------\n\nQ\n\n----------\n\nA\n\n----------\n\nembedded;x;a;b\n// asset;y;off\nasset;z;c\n";
+        assert_eq!(resource_names(file, "id1"), ["a;b", "c"]);
+        assert!(resource_names(file, "other").is_empty());
     }
 
     #[test]

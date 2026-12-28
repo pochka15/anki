@@ -33,6 +33,7 @@ data class UpdateCardRequest(
   val resourceLinks: List<ResourceLink>? = null,
   val sortOrder: Int? = null,
   val collectionId: UUID? = null,
+  val addResourcesFromBulkDir: List<String>? = null,
 )
 
 @Service
@@ -41,6 +42,7 @@ class CardService(
   private val collectionRepository: CollectionRepository,
   private val embedService: EmbedService,
   private val assetService: AssetService,
+  private val bulkCardService: BulkCardService,
 ) {
   fun getAllCards(): List<Card> = cardRepository.findAllByOrderByCollectionIdAscSortOrderAsc()
 
@@ -72,6 +74,7 @@ class CardService(
     if (req.questionText != null) card.questionText = req.questionText
     if (req.answerText != null) card.answerText = req.answerText
     if (req.resourceLinks != null) card.resourceLinks = req.resourceLinks.toMutableList()
+    if (req.addResourcesFromBulkDir != null) link(card, req.addResourcesFromBulkDir)
     if (req.sortOrder != null) card.sortOrder = req.sortOrder
     if (req.collectionId != null && req.collectionId != card.collection.id) {
       card.collection = collectionRepository.findByIdOrNull(req.collectionId)
@@ -79,6 +82,21 @@ class CardService(
     }
     card.updatedAt = Instant.now()
     return cardRepository.save(card)
+  }
+
+  private fun link(card: Card, names: List<String>) {
+    val linked = getResourceNames(card.resourceLinks)
+    val wanted = names.distinct().filter { it !in linked }
+    card.resourceLinks = (card.resourceLinks + bulkCardService.uploadByName(wanted).values).toMutableList()
+  }
+
+  private fun getResourceNames(links: List<ResourceLink>): Set<String> {
+    val embedIds = links.filter { it.source == ResourceSource.EMBEDDED }.map { it.id }
+    val assetIds = links.filter { it.source == ResourceSource.ASSET }.map { it.id }
+    val embeds = if (embedIds.isEmpty()) emptyList() else embedService.getByIds(embedIds).map { it.title }
+    val assets = if (assetIds.isEmpty()) emptyList() else
+      assetService.getByIds(assetIds).map { it.filename.substringBeforeLast('.') }
+    return (embeds + assets).toSet()
   }
 
   fun deleteCard(id: UUID) = cardRepository.deleteById(id)

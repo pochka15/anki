@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod attach;
 pub mod card_file;
 pub mod commands;
 pub mod fields;

@@ -8,6 +8,7 @@ pub struct Opts {
     pub open: bool,
     pub takeover: bool,
     pub dry_run: bool,
+    pub allow_missing: bool,
     /// `-c`: the collection to use instead of the one the TUI has open.
     pub collection: Option<String>,
     pub to: Option<String>,
@@ -17,6 +18,7 @@ pub struct Opts {
     pub q_file: Option<String>,
     pub a_file: Option<String>,
     pub code_file: Option<String>,
+    pub field: Option<String>,
     pub words: Vec<String>,
 }
 
@@ -32,6 +34,7 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
             "--open" => opts.open = true,
             "--takeover" => opts.takeover = true,
             "--dry-run" => opts.dry_run = true,
+            "--allow-missing" => opts.allow_missing = true,
             "-c" | "--collection" => opts.collection = Some(value(arg)?),
             "--to" => opts.to = Some(value(arg)?),
             "--parent" => opts.parent = Some(value(arg)?),
@@ -40,6 +43,7 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
             "--q-file" => opts.q_file = Some(value(arg)?),
             "--a-file" => opts.a_file = Some(value(arg)?),
             "--code-file" => opts.code_file = Some(value(arg)?),
+            "--field" => opts.field = Some(value(arg)?),
             _ => opts.words.push(arg.clone()),
         }
     }

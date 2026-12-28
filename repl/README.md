@@ -22,7 +22,7 @@ or `option+backspace` deletes a word, `ctrl+u` the line, in every input.
 
 ## For AI agents
 
-`show`, `set`, `patch`, `rm`, `mv`, `sort`, `find`, `import`, `new-collection`, `set-resource` and `cards --json` work on the collection and
+`show`, `set`, `patch`, `attach`, `rm`, `mv`, `sort`, `find`, `import`, `new-collection`, `set-resource` and `cards --json` work on the collection and
 card the TUI has open (`state.json`), without starting an edit session; `-c <name>` picks another collection and
 `--json` answers as data. `log` and `undo` reverse them (`~/.anki-repl/agent-log.jsonl`, the last 200). `anki-repl help` lists them; see the anki-cards skill for how an agent should use them.
 
@@ -30,6 +30,12 @@ card the TUI has open (`state.json`), without starting an edit session; `-c <nam
 text) and `append` ops on the question or answer of any number of cards. Every op is checked against the server's
 texts first, and if one does not fit nothing is saved; `--dry-run` only shows the diff. A replace that removes a
 `[[name]]` or `$$` needs `"drop_refs": true`, and the card being edited is refused. `anki-repl help patch` shows the format.
+
+`patch` and `set` link a `[[name]]` that has no resource yet by uploading the file of that name from the bulk
+resources directory. A name the edit adds must have such a file, or nothing is saved; one that was already in the text
+only gets a warning. `--allow-missing` saves the others too, for text such as bash `[[ -f x ]]`. `attach <card> <file>` uploads a file from any path and appends its `[[name]]` to the answer
+(`--field question`). `--dry-run` shows what would be uploaded. `undo` removes the link again; the uploaded file stays
+in storage.
 
 Environment: `ANKI_API`, `ANKI_WEB` (default `http://localhost:3000`), `ANKI_REPL_HOME` (default `~/.anki-repl`),
 `ANKI_TOKEN`.

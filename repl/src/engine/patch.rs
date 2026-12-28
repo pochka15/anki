@@ -4,6 +4,7 @@
 
 use crate::backend::http::Transport;
 use crate::engine::agent::{Pools, card_id, pretty, references};
+use crate::engine::attach::{Linking, check_linked};
 use crate::engine::commands::{Engine, Failure, short_id, truncate};
 use serde_json::{Map, Value, json};
 
@@ -285,6 +286,7 @@ struct Plan {
     card: Value,
     question: Option<String>,
     answer: Option<String>,
+    linking: Linking,
 }
 
 impl Plan {
@@ -328,6 +330,14 @@ impl Plan {
         body
     }
 
+    fn request(&self) -> Value {
+        let mut body = self.body();
+        if !self.linking.link.is_empty() {
+            body["addResourcesFromBulkDir"] = json!(self.linking.link);
+        }
+        body
+    }
+
     fn lines(&self) -> Vec<String> {
         let mut lines = vec![];
         for field in self.changed() {
@@ -339,6 +349,12 @@ impl Plan {
 
     fn json(&self) -> Value {
         let mut out = json!({"id": self.id()});
+        if !self.linking.link.is_empty() {
+            out["linked"] = json!(self.linking.link);
+        }
+        if !self.linking.unresolved.is_empty() {
+            out["unresolved"] = json!(self.linking.unresolved);
+        }
         for field in self.changed() {
             out[field.name()] = json!({"before": self.original(field), "after": self.text(field)});
         }
@@ -353,6 +369,7 @@ impl<T: Transport + 'static> Engine<T> {
         &self,
         doc: &str,
         collection: Option<&str>,
+        allow_missing: bool,
         dry_run: bool,
         json: bool,
     ) -> Result<String, Failure> {
@@ -370,6 +387,7 @@ impl<T: Transport + 'static> Engine<T> {
                         card,
                         question: None,
                         answer: None,
+                        linking: Linking::default(),
                     });
                     plans.len() - 1
                 }
@@ -385,6 +403,16 @@ impl<T: Transport + 'static> Engine<T> {
             })?;
             *plan.slot(op.field) = Some(next);
         }
+        // Every name is checked before the first card is saved.
+        for plan in plans.iter_mut().filter(|p| !p.changed().is_empty()) {
+            plan.linking = self.linking(
+                &plan.card,
+                plan.text(Field::Question),
+                plan.text(Field::Answer),
+                None,
+                allow_missing,
+            )?;
+        }
         let changed: Vec<&Plan> = plans.iter().filter(|p| !p.changed().is_empty()).collect();
         if changed.is_empty() {
             return Ok(if json {
@@ -396,14 +424,22 @@ impl<T: Transport + 'static> Engine<T> {
         self.refuse_session_cards(&changed.iter().map(|p| p.card.clone()).collect::<Vec<_>>())?;
 
         let mut saved: Vec<&Plan> = vec![];
+        let mut links = vec![];
+        let mut unlinked = vec![];
         let mut failure = None;
         if !dry_run {
             for plan in &changed {
                 match self
                     .client
-                    .patch(&format!("/api/cards/{}", plan.id()), plan.body())
+                    .patch(&format!("/api/cards/{}", plan.id()), plan.request())
                 {
-                    Ok(_) => saved.push(plan),
+                    Ok(card) => {
+                        if !plan.linking.link.is_empty() {
+                            unlinked.extend(check_linked(&plan.card, &card, &plan.linking).err());
+                        }
+                        links.push(card["resourceLinks"].clone());
+                        saved.push(plan);
+                    }
                     Err(e) => {
                         failure = Some((plan.id(), e));
                         break;
@@ -422,7 +458,14 @@ impl<T: Transport + 'static> Engine<T> {
                     .collect();
                 let cards: Vec<Value> = saved
                     .iter()
-                    .map(|p| json!({"card": p.card, "after": p.body()}))
+                    .zip(&links)
+                    .map(|(p, links)| {
+                        let mut after = p.body();
+                        if !p.linking.link.is_empty() {
+                            after["resourceLinks"] = links.clone();
+                        }
+                        json!({"card": p.card, "after": after})
+                    })
                     .collect();
                 self.record("patch", summary.join(", "), json!({ "cards": cards }))
             })
@@ -446,6 +489,9 @@ impl<T: Transport + 'static> Engine<T> {
             return Err(lines.join("\n").into());
         }
 
+        if !unlinked.is_empty() {
+            return Err(unlinked.join("\n").into());
+        }
         if json {
             return Ok(pretty(&json!({
                 "dry_run": dry_run,
@@ -454,6 +500,7 @@ impl<T: Transport + 'static> Engine<T> {
             })));
         }
         let mut lines: Vec<String> = changed.iter().flat_map(|p| p.lines()).collect();
+        lines.extend(changed.iter().flat_map(|p| p.linking.lines(p.id(), dry_run)));
         lines.push(if dry_run {
             "dry run, nothing saved".into()
         } else {

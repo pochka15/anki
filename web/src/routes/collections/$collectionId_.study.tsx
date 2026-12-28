@@ -30,6 +30,7 @@ import {
   useUpdateCard,
 } from "@/lib/queries/cards";
 import { copyPageLink, openLinkFromClipboard } from "@/lib/link-handoff";
+import { extractReferences } from "@/lib/references";
 import { useShortcuts } from "@/lib/shortcuts/use-shortcuts";
 import { cn } from "cn";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -48,12 +49,6 @@ export const Route = createFileRoute("/collections/$collectionId_/study")({
         : undefined,
   }),
 });
-
-const REFS_RE = /\[\[([^\]]+)]]/g;
-
-function extractHumanIds(...texts: string[]): string[] {
-  return texts.flatMap((t) => Array.from(t.matchAll(REFS_RE)).map((m) => m[1]));
-}
 
 function resourceHumanId(r: ApiCardResourceItem): string {
   if (r.kind === "embed") return r.title;
@@ -95,7 +90,7 @@ function StudyPage() {
   const currentText = showAnswer
     ? currentCard?.answerText
     : currentCard?.questionText;
-  const referencedIds = new Set(extractHumanIds(currentText ?? ""));
+  const referencedIds = new Set(extractReferences(currentText ?? ""));
   const visibleResources = allResources.filter((r) =>
     referencedIds.has(resourceHumanId(r))
   );

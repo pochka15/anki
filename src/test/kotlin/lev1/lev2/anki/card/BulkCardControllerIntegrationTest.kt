@@ -250,4 +250,67 @@ class BulkCardControllerIntegrationTest {
   }
 
   private data class PathResponse(val path: String)
+
+  @Test
+  fun `updating a card links bulk files by name once`() {
+    bulkFile("query.sql", "select 1")
+    val card = cardRepository.save(Card(collection = collection(), questionText = "q", answerText = "a"))
+
+    repeat(2) {
+      restClient.patch().uri("/api/cards/${card.id}")
+        .body(UpdateCardRequest(answerText = "a\n[[query]]", addResourcesFromBulkDir = listOf("query")))
+        .exchange()
+        .expectStatus().isOk
+    }
+
+    val saved = cardRepository.findByIdOrNull(card.id)!!
+    assertThat(saved.answerText).isEqualTo("a\n[[query]]")
+    assertThat(saved.resourceLinks).hasSize(1)
+    assertThat(embedRepository.findAllById(saved.resourceLinks.map { it.id }).single().title).isEqualTo("query")
+  }
+
+  @Test
+  fun `a missing bulk file leaves the card unchanged`() {
+    bulkFile("query.sql", "select 1")
+    val card = cardRepository.save(Card(collection = collection(), questionText = "q", answerText = "a"))
+
+    restClient.patch().uri("/api/cards/${card.id}")
+      .body(UpdateCardRequest(answerText = "changed", addResourcesFromBulkDir = listOf("query", "nope")))
+      .exchange()
+      .expectStatus().isBadRequest
+
+    val saved = cardRepository.findByIdOrNull(card.id)!!
+    assertThat(saved.answerText).isEqualTo("a")
+    assertThat(saved.resourceLinks).isEmpty()
+  }
+
+  @Test
+  fun `a binary bulk file that is not an image is refused and leaves the card unchanged`() {
+    bulkFile("query.sql", "select 1")
+    bulkResourcesDir.resolve("paper.pdf").toFile().writeBytes(byteArrayOf(0x25, 0x50, 0xC3.toByte(), 0x28))
+    bulkFile("nul.txt", "a\u0000b")
+    val card = cardRepository.save(Card(collection = collection(), questionText = "q", answerText = "a"))
+
+    for (name in listOf("paper", "nul")) {
+      restClient.patch().uri("/api/cards/${card.id}")
+        .body(UpdateCardRequest(answerText = "changed", addResourcesFromBulkDir = listOf("query", name)))
+        .exchange()
+        .expectStatus().isBadRequest
+    }
+
+    assertThat(cardRepository.findByIdOrNull(card.id)!!.answerText).isEqualTo("a")
+    assertThat(embedRepository.findAll()).isEmpty()
+  }
+
+  @Test
+  fun `hidden files and directories are not bulk resources`() {
+    bulkFile("query.sql", "select 1")
+    bulkFile(".DS_Store", "x")
+    bulkResourcesDir.resolve("bulk-import").toFile().mkdirs()
+
+    val names = restClient.get().uri("/api/resources/bulk").exchange()
+      .expectBody<BulkResourcesResponse>().returnResult().responseBody!!.names
+
+    assertThat(names).containsExactly("query")
+  }
 }

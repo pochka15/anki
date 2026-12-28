@@ -1,3 +1,4 @@
+import { extractReferences } from "@/lib/references";
 import { z } from "zod";
 
 const importedCardSchema = z.object({
@@ -32,8 +33,6 @@ Make sure to include at least 5 cards in your response. Each card should be uniq
 
 You can reference resources using [[resource_name]] syntax in questions or answers. Resources are files available in a ~/Desktop/anki directory and should be referenced without file extensions. If a referenced resource doesn't exist, it will cause an error.`;
 
-const REFERENCE_REGEX = /\[\[([^\]]+)]]/g;
-
 export function parseBulkJson(rawContent: string): ImportedJson | null {
   try {
     const parsed = JSON.parse(rawContent);
@@ -49,9 +48,7 @@ export function extractHumanIds(cards: ImportedCard[]): string[] {
   const ids = new Set<string>();
   for (const card of cards) {
     for (const text of [card.questionText, card.answerText]) {
-      for (const match of text.matchAll(REFERENCE_REGEX)) {
-        if (match[1]) ids.add(match[1]);
-      }
+      for (const id of extractReferences(text)) ids.add(id);
     }
   }
   return [...ids];

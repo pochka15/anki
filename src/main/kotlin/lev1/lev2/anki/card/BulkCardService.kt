@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.server.ResponseStatusException
 import tools.jackson.databind.ObjectMapper
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.util.*
 
 data class BulkCardItem(val questionText: String, val answerText: String)
@@ -35,14 +38,19 @@ class BulkCardService(
 ) {
   companion object {
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg")
+
+    // Keep in sync with `references()` in repl/src/engine/agent.rs and web/src/lib/references.ts.
     private val REFERENCE_REGEX = Regex("""\[\[([^]]+)]]""")
   }
 
-  fun listBulkResources(): BulkResourcesResponse {
-    val dir = ankiProperties.bulkResourcesDir()
-    val names = dir.listFiles()?.map { it.nameWithoutExtension } ?: emptyList()
-    return BulkResourcesResponse(names = names)
-  }
+  fun listBulkResources(): BulkResourcesResponse =
+    BulkResourcesResponse(names = bulkFilesByName().keys.toList())
+
+  /** Hidden files are left out because `.DS_Store` would have an empty name. */
+  private fun bulkFilesByName(): Map<String, File> =
+    (ankiProperties.bulkResourcesDir().listFiles() ?: emptyArray())
+      .filter { it.isFile && !it.name.startsWith(".") }
+      .associateBy { it.nameWithoutExtension }
 
   fun stagedImport(): StagedImportState {
     val file = ankiProperties.localFile()
@@ -81,25 +89,8 @@ class BulkCardService(
       .flatMap { REFERENCE_REGEX.findAll("${it.questionText} ${it.answerText}").map { m -> m.groupValues[1] } }
       .toSet()
 
-    val bulkDir = ankiProperties.bulkResourcesDir()
-    val filesByHumanId = (bulkDir.listFiles() ?: emptyArray()).associateBy { it.nameWithoutExtension }
-
-    val resourceMap = mutableMapOf<String, ResourceLink>()
-    for (humanId in referencedIds) {
-      val file = filesByHumanId[humanId] ?: continue
-      val ext = file.extension.lowercase()
-      val link = if (ext in IMAGE_EXTENSIONS) {
-        ResourceLink(id = assetService.upload(file).id, source = ResourceSource.ASSET)
-      } else {
-        ResourceLink(
-          id = embedService.create(
-            CreateEmbedRequest(title = humanId, code = file.readText(), language = ext.ifEmpty { null })
-          ).id,
-          source = ResourceSource.EMBEDDED,
-        )
-      }
-      resourceMap[humanId] = link
-    }
+    val available = listBulkResources().names.toSet()
+    val resourceMap = uploadByName(referencedIds.filter { it in available })
 
     val maxSortOrder = cardRepository.findByCollectionIdOrderBySortOrderAsc(req.collectionId)
       .maxOfOrNull { it.sortOrder } ?: 0
@@ -120,6 +111,43 @@ class BulkCardService(
     }
 
     return CardsResponse(savedCards.map { card -> card.toCardItemData() })
+  }
+
+  fun uploadByName(names: List<String>): Map<String, ResourceLink> {
+    val filesByName = bulkFilesByName()
+    val missing = names.filter { it !in filesByName }
+    if (missing.isNotEmpty()) {
+      throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing resource file(s): ${missing.joinToString()}")
+    }
+    // Read every text file first, so a bad one stops the request before anything is uploaded.
+    val codeByName = names
+      .filter { filesByName.getValue(it).extension.lowercase() !in IMAGE_EXTENSIONS }
+      .associateWith { readCode(filesByName.getValue(it)) }
+    return names.associateWith { name ->
+      val file = filesByName.getValue(name)
+      val ext = file.extension.lowercase()
+      if (ext in IMAGE_EXTENSIONS) {
+        ResourceLink(id = assetService.upload(file).id, source = ResourceSource.ASSET)
+      } else {
+        val embed = embedService.create(
+          CreateEmbedRequest(title = name, code = codeByName.getValue(name), language = ext.ifEmpty { null })
+        )
+        ResourceLink(id = embed.id, source = ResourceSource.EMBEDDED)
+      }
+    }
+  }
+
+  private fun readCode(file: File): String {
+    val text = try {
+      Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(file.readBytes())).toString()
+    } catch (_: CharacterCodingException) {
+      null
+    }
+    // PostgreSQL text cannot hold NUL.
+    if (text == null || '\u0000' in text) {
+      throw ResponseStatusException(HttpStatus.BAD_REQUEST, "${file.name} is neither an image nor a UTF-8 text file")
+    }
+    return text
   }
 
   private fun readEditFileContent(): String {

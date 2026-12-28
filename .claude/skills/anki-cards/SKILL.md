@@ -96,14 +96,15 @@ anki-repl find <text> --json      # across all collections (-c <name> limits it)
 anki-repl patch --dry-run < ops.json          # small edits to one or many cards (see below); shows the diff only
 anki-repl patch < ops.json                    # ... and saves them
 anki-repl set <card> --q "..." --a "..."      # rewrite a whole text; or --q-file/--a-file <path>, "-" is stdin
+anki-repl attach <card> <file>                # add an image or code file (any path) to a card; --field question
 anki-repl set-resource <name> --code-file f   # replace a code/diff resource of the selected card
 anki-repl mv <card>... --to <collection>      # to the end of another collection
-anki-repl sort <card>...                      # these first, in this order; the rest follow
+anki-repl sort <card>...                      # these first, in this order; the rest follow; -c <name> for another collection
 anki-repl rm <card>... --yes                  # without --yes it only lists what it would delete
 anki-repl import < cards.json                 # same JSON schema as above, into the open collection
 anki-repl import --to <name> < cards.json     # ... or into another one, the TUI keeps its collection
 anki-repl new-collection <name> --parent <p>  # create a collection (--json prints it, --open makes it the open one)
-anki-repl log                                 # what set/patch/rm/mv/sort/import changed, newest first
+anki-repl log                                 # what set/patch/attach/rm/mv/sort/import changed, newest first
 anki-repl undo [n]                            # reverse entry n (default: the latest)
 ```
 
@@ -113,7 +114,7 @@ anki-repl undo [n]                            # reverse entry n (default: the la
 - If the user has the card open in the edit session, `set` goes through the
   edit file so their editor reloads it; `patch`, `rm` and `mv` refuse that
   card until they run `done` in the TUI.
-- Every `set`, `patch`, `rm`, `mv`, `sort` and `import` is logged with the cards as
+- Every `set`, `patch`, `attach`, `rm`, `mv`, `sort` and `import` is logged with the cards as
   they were, also across sessions. `undo` reverses one; it refuses a card
   that was changed again afterwards unless you pass `--force`. An undone `rm`
   recreates the card with a **new id**. Tell the user that `anki-repl undo`
@@ -158,6 +159,26 @@ shell quoting. Write the ops to a file (or pipe them on stdin):
   all its cards together. If the server fails midway, the error says which
   cards were saved and `undo <n>` reverses exactly those.
 - Use `set` when you rewrite most of a text.
+
+### Adding a picture or code file to an existing card
+
+Never recreate a card to add a file: its id and position would change.
+
+- A file anywhere on disk (a screenshot, say): `anki-repl attach <card> <file>`.
+  It uploads the file and appends `[[file name without extension]]` to the
+  answer (`--field question` for the question). Rename the file first if its
+  name is unclear or the card already has a resource of that name.
+- To put it at a particular place in the text, save the file in the bulk
+  resources directory and add `[[name]]` with `patch` (or `set`), which
+  uploads and links it. A new `[[name]]` with no file there fails and saves
+  nothing; an unlinked one that was already in the text is linked if its file
+  exists and only warned about otherwise. `--dry-run` shows what would be
+  uploaded.
+- Brackets that are not a reference, such as bash `[[ -f x ]]` or C++
+  `[[nodiscard]]`, need `--allow-missing` on `patch` or `set`. Check the
+  warning it prints: it also lets a mistyped `[[name]]` through.
+- A card being edited in the TUI is refused: ask the user to run `done`.
+- Check with `show <card> --json`: the file is in `resources`.
 
 ## Mode A — stage cards for the collection currently open in the app
 

@@ -70,7 +70,7 @@ impl<T: Transport + 'static> Engine<T> {
         };
         let message = match entry.op.as_str() {
             "set" => self.undo_set(&entry.data, force)?,
-            "patch" => self.undo_patch(&entry.data, force)?,
+            "patch" | "attach" => self.undo_patch(&entry.data, force)?,
             "rm" => self.undo_rm(&entry.data)?,
             "mv" => self.undo_mv(&entry.data, force)?,
             "sort" => self.undo_sort(&entry.data)?,
@@ -94,6 +94,16 @@ impl<T: Transport + 'static> Engine<T> {
         let after = data["after"].as_object().cloned().unwrap_or_default();
         if !force && after.iter().any(|(key, value)| current[key.as_str()] != *value) {
             return Err(stale(id));
+        }
+        // Links can only be restored with a request, which the edit session would overwrite.
+        if after.contains_key("resourceLinks") {
+            self.refuse_session_cards(std::slice::from_ref(&current))?;
+            let mut body = json!({});
+            for key in after.keys() {
+                body[key] = before[key].clone();
+            }
+            self.client.patch(&format!("/api/cards/{id}"), body)?;
+            return Ok(format!("restored {} (patch)", short_id(id)));
         }
         let restore = |key: &str| {
             after
