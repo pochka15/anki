@@ -1,4 +1,3 @@
-import type { ApiEditOwner } from "@/lib/models/edit-session";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 export type WsStatus = "connecting" | "open" | "closed" | "error";
@@ -6,7 +5,7 @@ export type WsStatus = "connecting" | "open" | "closed" | "error";
 export type SyncWsMessage =
   | { type: "pong" }
   | { type: "sync"; cardId: string | undefined }
-  | { type: "session-started"; owner: ApiEditOwner; cardId: string }
+  | { type: "session-started"; cardId: string }
   | { type: "session-ended" };
 
 type UseSyncWebsocketOptions = {
@@ -19,7 +18,7 @@ type UseSyncWebsocketOptions = {
   pongTimeoutMs?: number;
 };
 
-/** Wire format: `pong`, `sync <cardId>`, `session:started <owner> <cardId>`, `session:ended`. */
+/** Wire format: `pong`, `sync <cardId>`, `session:started <cardId>`, `session:ended`. */
 export const parseWsMessage = (raw: string): SyncWsMessage | undefined => {
   const [head, ...rest] = raw.trim().split(/\s+/);
   switch (head) {
@@ -27,11 +26,8 @@ export const parseWsMessage = (raw: string): SyncWsMessage | undefined => {
       return { type: "pong" };
     case "sync":
       return { type: "sync", cardId: rest[0] };
-    case "session:started": {
-      const [owner, cardId] = rest;
-      if ((owner !== "cli" && owner !== "web") || !cardId) return undefined;
-      return { type: "session-started", owner, cardId };
-    }
+    case "session:started":
+      return rest[0] ? { type: "session-started", cardId: rest[0] } : undefined;
     case "session:ended":
       return { type: "session-ended" };
     default:

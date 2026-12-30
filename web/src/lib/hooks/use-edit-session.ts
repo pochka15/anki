@@ -55,7 +55,6 @@ export function useEditSession() {
       }
       setSession({
         cardId: event.cardId,
-        owner: event.owner,
         startedAt: new Date().toISOString(),
       });
     },

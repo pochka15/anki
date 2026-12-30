@@ -2,7 +2,6 @@ package lev1.lev2.anki.ws
 
 import lev1.lev2.anki.card.CardEditService
 import lev1.lev2.anki.card.EditFileChangedEvent
-import lev1.lev2.anki.card.EditOwner
 import lev1.lev2.anki.card.EditSession
 import lev1.lev2.anki.card.EditSessionEndedEvent
 import lev1.lev2.anki.card.EditSessionStartedEvent
@@ -75,15 +74,15 @@ class SyncWebSocketHandlerTest {
   }
 
   @Test
-  fun `session started and ended are broadcast with owner and card`() {
+  fun `session started and ended are broadcast`() {
     val open = openSession()
     handler.afterConnectionEstablished(open)
     val cardId = UUID.randomUUID()
 
-    handler.onEditSessionStarted(EditSessionStartedEvent(EditSession(cardId, EditOwner.CLI)))
+    handler.onEditSessionStarted(EditSessionStartedEvent(EditSession(cardId)))
     handler.onEditSessionEnded(EditSessionEndedEvent)
 
-    verify(open).sendMessage(TextMessage("session:started cli $cardId"))
+    verify(open).sendMessage(TextMessage("session:started $cardId"))
     verify(open).sendMessage(TextMessage("session:ended"))
   }
 

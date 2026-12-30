@@ -16,41 +16,25 @@ use std::fmt;
 use std::path::Path;
 use std::rc::Rc;
 
-/// Why a command did not happen. One case is a question the UI can ask again with a flag.
+/// Why a command did not happen.
 #[derive(Debug, PartialEq)]
-pub enum Failure {
-    /// Another owner holds the edit session; repeat with `takeover`.
-    NeedsTakeover {
-        owner: String,
-        card: String,
-    },
-    Message(String),
-}
+pub struct Failure(String);
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Failure::NeedsTakeover { owner, card } => {
-                write!(
-                    f,
-                    "{owner} is editing {} (--takeover to take it over)",
-                    short_id(card)
-                )
-            }
-            Failure::Message(text) => f.write_str(text),
-        }
+        f.write_str(&self.0)
     }
 }
 
 impl From<String> for Failure {
     fn from(text: String) -> Self {
-        Failure::Message(text)
+        Failure(text)
     }
 }
 
 impl From<&str> for Failure {
     fn from(text: &str) -> Self {
-        Failure::Message(text.to_string())
+        Failure(text.to_string())
     }
 }
 
@@ -243,28 +227,8 @@ impl<T: Transport + 'static> Engine<T> {
             .join("\n"))
     }
 
-    /// Errors when the web holds the edit session, unless `takeover`.
-    fn check_session(&self, takeover: bool) -> Result<(), Failure> {
-        let body = self.client.get("/api/cards/edit-session", &[])?;
-        let session = &body["session"];
-        if let (Some(owner), Some(card)) = (session["owner"].as_str(), session["cardId"].as_str())
-            && owner != "cli"
-            && !takeover
-        {
-            return Err(Failure::NeedsTakeover {
-                owner: owner.to_string(),
-                card: card.to_string(),
-            });
-        }
-        Ok(())
-    }
-
-    fn begin_edit(&mut self, card_id: &str, takeover: bool) -> Result<String, Failure> {
-        let takeover = if takeover { "true" } else { "false" };
-        self.client.post_query(
-            &format!("/api/cards/{card_id}/edit"),
-            &[("owner", "cli"), ("takeover", takeover)],
-        )?;
+    fn begin_edit(&mut self, card_id: &str) -> Result<String, Failure> {
+        self.client.post_empty(&format!("/api/cards/{card_id}/edit"))?;
         self.state.card_id = Some(card_id.to_string());
         self.state.selected_id = Some(card_id.to_string());
         self.save_state();
@@ -280,9 +244,8 @@ impl<T: Transport + 'static> Engine<T> {
             .ok_or_else(|| "unexpected response: no path".into())
     }
 
-    pub fn add(&mut self, question: &str, takeover: bool) -> Result<String, Failure> {
+    pub fn add(&mut self, question: &str) -> Result<String, Failure> {
         let collection_id = self.collection_id()?;
-        self.check_session(takeover)?;
         let next_order = self
             .cards()?
             .iter()
@@ -302,19 +265,18 @@ impl<T: Transport + 'static> Engine<T> {
             .as_str()
             .ok_or("unexpected response: no card id")?
             .to_string();
-        self.begin_edit(&id, takeover)
+        self.begin_edit(&id)
     }
 
-    pub fn edit(&mut self, target: Option<&str>, takeover: bool) -> Result<String, Failure> {
+    pub fn edit(&mut self, target: Option<&str>) -> Result<String, Failure> {
         let id = match target {
             Some(t) if t.chars().all(|c| c.is_ascii_digit()) => {
-                let n: usize = t
-                    .parse()
-                    .map_err(|_| Failure::Message(format!("bad number '{t}'")))?;
+                let n: usize = t.parse().map_err(|_| Failure(format!("bad number '{t}'")))?;
                 let cards = self.cards()?;
-                let card = n.checked_sub(1).and_then(|i| cards.get(i)).ok_or_else(|| {
-                    Failure::Message(format!("no card {n} (the collection has {})", cards.len()))
-                })?;
+                let card = n
+                    .checked_sub(1)
+                    .and_then(|i| cards.get(i))
+                    .ok_or_else(|| Failure(format!("no card {n} (the collection has {})", cards.len())))?;
                 card["id"].as_str().unwrap_or("").to_string()
             }
             Some(t) => {
@@ -338,8 +300,7 @@ impl<T: Transport + 'static> Engine<T> {
                 .or_else(|| self.state.selected_id.clone())
                 .ok_or("edit which card? (edit <n>, see cards)")?,
         };
-        self.check_session(takeover)?;
-        self.begin_edit(&id, takeover)
+        self.begin_edit(&id)
     }
 
     pub fn done(&mut self) -> Result<String, Failure> {
@@ -363,7 +324,7 @@ impl<T: Transport + 'static> Engine<T> {
             .ok_or("no card being edited (add or edit first)")?;
         let body = self.client.get("/api/cards/edit-session", &[])?;
         let session = &body["session"];
-        if session["cardId"].as_str() != Some(card.as_str()) || session["owner"].as_str() != Some("cli") {
+        if session["cardId"].as_str() != Some(card.as_str()) {
             return Err("the edit session is not yours any more (edit again)".into());
         }
         Ok(card)
@@ -534,23 +495,18 @@ impl<T: Transport + 'static> Engine<T> {
         Ok(message)
     }
 
-    /// Drops the card when the edit session ended or the web took it over; returns why.
+    /// Drops the card when the edit session ended or moved to another card; returns why.
     pub fn sync_session(&mut self) -> Option<String> {
         let card = self.state.card_id.clone()?;
         let body = self.client.get("/api/cards/edit-session", &[]).ok()?;
-        let session = &body["session"];
-        let ours =
-            session["cardId"].as_str() == Some(card.as_str()) && session["owner"].as_str() == Some("cli");
-        if ours {
-            return None;
-        }
-        let why = match session["owner"].as_str() {
-            Some(owner) => format!("{owner} took over the edit session"),
-            None => "edit session ended".into(),
+        let why = match body["session"]["cardId"].as_str() {
+            Some(current) if current == card => return None,
+            Some(_) => "the edit session moved to another card",
+            None => "edit session ended",
         };
         self.state.card_id = None;
         self.save_state();
-        Some(why)
+        Some(why.into())
     }
 }
 
@@ -601,8 +557,8 @@ mod tests {
         Fake::ok(r#"{"session":null}"#)
     }
 
-    fn session_of(owner: &str, card: &str) -> Result<Response, String> {
-        Fake::ok(&json!({"session":{"cardId":card,"owner":owner,"startedAt":"x"}}).to_string())
+    fn session_of(card: &str) -> Result<Response, String> {
+        Fake::ok(&json!({"session":{"cardId":card,"startedAt":"x"}}).to_string())
     }
 
     struct Rig {
@@ -718,9 +674,8 @@ mod tests {
     }
 
     #[test]
-    fn add_creates_at_the_end_starts_the_cli_session_without_touching_the_clipboard() {
+    fn add_creates_at_the_end_starts_the_session_without_touching_the_clipboard() {
         let responses = vec![
-            no_session(),
             Fake::ok(r#"{"items":[{"sortOrder":3},{"sortOrder":7}]}"#),
             Fake::ok(&json!({"id":CARD}).to_string()),
             Fake::ok(""),
@@ -735,7 +690,6 @@ mod tests {
         assert_eq!(
             paths(&r),
             [
-                "GET /api/cards/edit-session",
                 "GET /api/cards",
                 "POST /api/cards",
                 &format!("POST /api/cards/{CARD}/edit"),
@@ -743,47 +697,33 @@ mod tests {
             ]
         );
         let requests = r.engine.client.transport().requests.borrow();
-        assert_eq!(
-            requests[3].query,
-            [
-                ("owner".into(), "cli".into()),
-                ("takeover".into(), "false".into())
-            ]
-        );
-        let Some(crate::backend::http::Body::Json(body)) = &requests[2].body else {
+        let Some(crate::backend::http::Body::Json(body)) = &requests[1].body else {
             panic!("json body")
         };
         assert_eq!(body["questionText"], "what is a lifetime?");
         assert_eq!(body["sortOrder"], 8);
-        assert_eq!(requests[2].method, Method::Post);
+        assert_eq!(requests[1].method, Method::Post);
     }
 
     #[test]
-    fn add_without_a_collection_and_when_the_web_holds_the_session() {
+    fn add_without_a_collection() {
         let mut r = rig("add-none", State::default(), vec![]);
         assert_eq!(run(&mut r, "add"), "no collection open (open <name>)\n");
-
-        let mut r = rig("add-web", open_state(), vec![session_of("web", CARD)]);
-        let text = run(&mut r, "add");
-        assert_eq!(text, "web is editing 3a1f0000 (--takeover to take it over)\n");
-        assert_eq!(paths(&r), ["GET /api/cards/edit-session"], "no card was created");
     }
 
     #[test]
-    fn edit_by_position_and_takeover_flag() {
+    fn edit_by_position() {
         let cards = json!({"items":[{"id":C2,"sortOrder":0},{"id":CARD,"sortOrder":1}]});
         let responses = vec![
             Fake::ok(&cards.to_string()),
-            session_of("web", C2),
             Fake::ok(""),
             Fake::ok(r#"{"path":"/p"}"#),
         ];
         let mut r = rig("edit", open_state(), responses);
-        let text = run(&mut r, "edit 2 --takeover");
+        let text = run(&mut r, "edit 2");
         assert_eq!(text, "3a1f0000  /p\n");
         let requests = r.engine.client.transport().requests.borrow();
-        assert_eq!(requests[2].query[1], ("takeover".into(), "true".into()));
-        assert_eq!(requests[2].path, format!("/api/cards/{CARD}/edit"));
+        assert_eq!(requests[1].path, format!("/api/cards/{CARD}/edit"));
     }
 
     #[test]
@@ -829,7 +769,7 @@ mod tests {
 
         let mut state = open_state();
         state.card_id = Some(CARD.into());
-        let r = rig("insert-lost", state.clone(), vec![session_of("web", CARD)]);
+        let r = rig("insert-lost", state.clone(), vec![session_of(C2)]);
         assert!(
             r.engine
                 .insert_session()
@@ -842,23 +782,23 @@ mod tests {
         let file = Fake::ok(
             &json!({"content":"id\n\n----------\n\nQ $$\n\n----------\n\nA\n\n----------\n"}).to_string(),
         );
-        let r = rig("insert-ok", state, vec![session_of("cli", CARD), file]);
+        let r = rig("insert-ok", state, vec![session_of(CARD), file]);
         assert_eq!(r.engine.insert_session().ok().unwrap().label(), "ins 3a1f $$ 0/1");
     }
 
     #[test]
-    fn sync_session_notices_a_takeover_or_an_ended_session() {
+    fn sync_session_notices_a_moved_or_an_ended_session() {
         let mut state = open_state();
         state.card_id = Some(CARD.into());
 
-        let mut r = rig("sync-ours", state.clone(), vec![session_of("cli", CARD)]);
+        let mut r = rig("sync-ours", state.clone(), vec![session_of(CARD)]);
         assert_eq!(r.engine.sync_session(), None);
         assert_eq!(r.engine.state().card_id.as_deref(), Some(CARD));
 
-        let mut r = rig("sync-web", state.clone(), vec![session_of("web", C2)]);
+        let mut r = rig("sync-moved", state.clone(), vec![session_of(C2)]);
         assert_eq!(
             r.engine.sync_session().as_deref(),
-            Some("web took over the edit session")
+            Some("the edit session moved to another card")
         );
         assert_eq!(r.engine.state().card_id, None);
         assert_eq!(r.engine.store.load().card_id, None);
@@ -918,7 +858,7 @@ mod tests {
 
     #[test]
     fn apply_creates_the_chosen_item_fills_the_first_placeholder_and_unparks_it() {
-        let responses = vec![session_of("cli", CARD), file_with(2), Fake::ok("{}")];
+        let responses = vec![session_of(CARD), file_with(2), Fake::ok("{}")];
         let mut r = rig("apply", editing_state(), responses);
         parked(&r, &[("one", false), ("pic", true)]);
         assert_eq!(
@@ -931,7 +871,7 @@ mod tests {
 
     #[test]
     fn apply_without_a_placeholder_is_refused_and_keeps_the_item_parked() {
-        let responses = vec![session_of("cli", CARD), file_with(0)];
+        let responses = vec![session_of(CARD), file_with(0)];
         let mut r = rig("apply-none-left", editing_state(), responses);
         parked(&r, &[("one", false)]);
         assert_eq!(
@@ -947,12 +887,7 @@ mod tests {
 
     #[test]
     fn apply_all_fills_one_placeholder_per_parked_item() {
-        let responses = vec![
-            session_of("cli", CARD),
-            file_with(2),
-            Fake::ok("{}"),
-            Fake::ok("{}"),
-        ];
+        let responses = vec![session_of(CARD), file_with(2), Fake::ok("{}"), Fake::ok("{}")];
         let mut r = rig("apply-all", editing_state(), responses);
         parked(&r, &[("one", false), ("pic", true)]);
         assert_eq!(r.engine.apply_all().unwrap(), "applied all 2 parked to 3a1f");
@@ -966,7 +901,7 @@ mod tests {
     #[test]
     fn apply_all_is_refused_when_the_counts_differ() {
         for (n, placeholders) in [1, 3].into_iter().enumerate() {
-            let responses = vec![session_of("cli", CARD), file_with(placeholders)];
+            let responses = vec![session_of(CARD), file_with(placeholders)];
             let mut r = rig(&format!("apply-all-{n}"), editing_state(), responses);
             parked(&r, &[("one", false), ("two", false)]);
             let error = r.engine.apply_all().unwrap_err().to_string();
@@ -984,7 +919,7 @@ mod tests {
             status: 409,
             body: r#"{"error":"Conflict"}"#.into(),
         });
-        let responses = vec![session_of("cli", CARD), file_with(1), conflict];
+        let responses = vec![session_of(CARD), file_with(1), conflict];
         let mut r = rig("apply-fail", editing_state(), responses);
         parked(&r, &[("one", false)]);
         assert_eq!(run(&mut r, "apply"), "409 Conflict\n");
@@ -993,14 +928,14 @@ mod tests {
 
     #[test]
     fn apply_rejects_an_unknown_item() {
-        let mut r = rig("apply-bad", editing_state(), vec![session_of("cli", CARD)]);
+        let mut r = rig("apply-bad", editing_state(), vec![session_of(CARD)]);
         parked(&r, &[("one", false)]);
         assert_eq!(run(&mut r, "apply 3"), "no parked item 3 (1 parked)\n");
     }
 
     #[test]
     fn apply_needs_something_parked_and_an_own_session() {
-        let mut r = rig("apply-empty", editing_state(), vec![session_of("cli", CARD)]);
+        let mut r = rig("apply-empty", editing_state(), vec![session_of(CARD)]);
         assert_eq!(run(&mut r, "apply"), "nothing parked (park first)\n");
         let mut r = rig("apply-none", open_state(), vec![]);
         assert!(run(&mut r, "apply").contains("no card being edited"));
@@ -1076,12 +1011,7 @@ mod tests {
     fn a_selected_card_is_what_edit_uses_and_survives_done() {
         let mut state = open_state();
         state.selected_id = Some(CARD.into());
-        let responses = vec![
-            no_session(),
-            Fake::ok(""),
-            Fake::ok(r#"{"path":"/p"}"#),
-            Fake::ok(""),
-        ];
+        let responses = vec![Fake::ok(""), Fake::ok(r#"{"path":"/p"}"#), Fake::ok("")];
         let mut r = rig("selected", state, responses);
         assert_eq!(run(&mut r, "edit"), "3a1f0000  /p\n");
         assert_eq!(r.engine.state().card_id.as_deref(), Some(CARD));

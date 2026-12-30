@@ -495,8 +495,8 @@ class CardControllerIntegrationTest {
       restClient.delete().uri("/api/cards/edit-session").exchange().expectStatus().isNoContent
     }
 
-    private fun startEdit(cardId: UUID, query: String = "") =
-      restClient.post().uri("/api/cards/{id}/edit$query", cardId).exchange()
+    private fun startEdit(cardId: UUID) =
+      restClient.post().uri("/api/cards/{id}/edit", cardId).exchange()
 
     private fun currentSession(): EditSessionResponse =
       restClient.get().uri("/api/cards/edit-session").exchange()
@@ -506,73 +506,24 @@ class CardControllerIntegrationTest {
         .responseBody!!
 
     @Test
-    fun `no session at first and the started one is reported with its owner`() {
+    fun `no session at first and the started one is reported`() {
       assertThat(currentSession().session).isNull()
       val card = card(collection = collection("session"))
 
-      startEdit(card.id, "?owner=cli").expectStatus().isNoContent
+      startEdit(card.id).expectStatus().isNoContent
 
       val session = currentSession().session!!
       assertThat(session.cardId).isEqualTo(card.id)
-      assertThat(session.owner).isEqualTo("cli")
     }
 
     @Test
-    fun `owner defaults to web`() {
-      val card = card(collection = collection("default-owner"))
-      startEdit(card.id).expectStatus().isNoContent
-      assertThat(currentSession().session!!.owner).isEqualTo("web")
-    }
-
-    @Test
-    fun `unknown owner is rejected`() {
-      val card = card(collection = collection("bad-owner"))
-      startEdit(card.id, "?owner=robot").expectStatus().isBadRequest
-    }
-
-    @Test
-    fun `other owner is refused with the holding session and nothing is overwritten`() {
-      val collection = collection("conflict")
-      val a = card(collection = collection, question = "Card A")
-      val b = card(collection = collection, question = "Card B")
-      startEdit(a.id, "?owner=cli").expectStatus().isNoContent
-      val before = awaitEditFileContent()
-
-      val conflict = startEdit(b.id, "?owner=web")
-        .expectStatus().isEqualTo(409)
-        .expectBody<EditConflictResponse>()
-        .returnResult()
-        .responseBody!!
-
-      assertThat(conflict.session.cardId).isEqualTo(a.id)
-      assertThat(conflict.session.owner).isEqualTo("cli")
-      assertThat(currentSession().session!!.cardId).isEqualTo(a.id)
-      assertThat(ankiProperties.localFile().readText()).isEqualTo(before)
-    }
-
-    @Test
-    fun `takeover hands the session and the file to the new owner`() {
-      val collection = collection("takeover")
-      val a = card(collection = collection, question = "Card A")
-      val b = card(collection = collection, question = "Card B")
-      startEdit(a.id, "?owner=cli").expectStatus().isNoContent
-
-      startEdit(b.id, "?owner=web&takeover=true").expectStatus().isNoContent
-
-      val session = currentSession().session!!
-      assertThat(session.cardId).isEqualTo(b.id)
-      assertThat(session.owner).isEqualTo("web")
-      assertThat(ankiProperties.localFile().readText().lineSequence().first().trim()).isEqualTo(b.id.toString())
-    }
-
-    @Test
-    fun `same owner can move to another card without takeover`() {
+    fun `starting another card moves the session to it`() {
       val collection = collection("switch")
       val a = card(collection = collection)
       val b = card(collection = collection)
-      startEdit(a.id, "?owner=cli").expectStatus().isNoContent
+      startEdit(a.id).expectStatus().isNoContent
 
-      startEdit(b.id, "?owner=cli").expectStatus().isNoContent
+      startEdit(b.id).expectStatus().isNoContent
 
       assertThat(currentSession().session!!.cardId).isEqualTo(b.id)
     }
@@ -597,7 +548,7 @@ class CardControllerIntegrationTest {
     @Test
     fun `ending the session right after a write still saves that write`() {
       val card = card(collection = collection("end-flush"), question = "Original", answer = "A")
-      startEdit(card.id, "?owner=cli").expectStatus().isNoContent
+      startEdit(card.id).expectStatus().isNoContent
       awaitEditFileContent()
 
       ankiProperties.localFile().writeText(
@@ -613,13 +564,13 @@ class CardControllerIntegrationTest {
       val collection = collection("switch-flush")
       val a = card(collection = collection, question = "A original", answer = "A")
       val b = card(collection = collection, question = "B original", answer = "B")
-      startEdit(a.id, "?owner=cli").expectStatus().isNoContent
+      startEdit(a.id).expectStatus().isNoContent
       awaitEditFileContent()
 
       ankiProperties.localFile().writeText(
         editedContent(a.id, question = "A edited", answer = "A", resourceLines = emptyList())
       )
-      startEdit(b.id, "?owner=cli").expectStatus().isNoContent
+      startEdit(b.id).expectStatus().isNoContent
 
       assertThat(cardRepository.findById(a.id).orElseThrow().questionText).isEqualTo("A edited")
       assertThat(ankiProperties.localFile().readText()).contains("B original")
@@ -628,13 +579,13 @@ class CardControllerIntegrationTest {
     @Test
     fun `restarting the same card right after a write keeps the write`() {
       val card = card(collection = collection("restart-flush"), question = "Original", answer = "A")
-      startEdit(card.id, "?owner=cli").expectStatus().isNoContent
+      startEdit(card.id).expectStatus().isNoContent
       awaitEditFileContent()
 
       ankiProperties.localFile().writeText(
         editedContent(card.id, question = "Typed in editor", answer = "A", resourceLines = emptyList())
       )
-      startEdit(card.id, "?owner=cli").expectStatus().isNoContent
+      startEdit(card.id).expectStatus().isNoContent
 
       assertThat(ankiProperties.localFile().readText()).contains("Typed in editor")
     }
@@ -689,9 +640,9 @@ class CardControllerIntegrationTest {
       ).get(5, TimeUnit.SECONDS)
 
       wsSession.use {
-        startEdit(card.id, "?owner=cli").expectStatus().isNoContent
+        startEdit(card.id).expectStatus().isNoContent
         assertThat(awaitMessage(messages) { it.startsWith("session:") })
-          .isEqualTo("session:started cli ${card.id}")
+          .isEqualTo("session:started ${card.id}")
 
         restClient.delete().uri("/api/cards/edit-session").exchange().expectStatus().isNoContent
         assertThat(awaitMessage(messages) { it.startsWith("session:") }).isEqualTo("session:ended")
@@ -921,11 +872,9 @@ class CardControllerIntegrationTest {
 
   private data class EditFileResponse(val content: String)
 
-  private data class EditSessionDto(val cardId: UUID, val owner: String)
+  private data class EditSessionDto(val cardId: UUID)
 
   private data class EditSessionResponse(val session: EditSessionDto?)
-
-  private data class EditConflictResponse(val message: String, val session: EditSessionDto)
 
   private fun awaitMessage(messages: LinkedBlockingQueue<String>, accept: (String) -> Boolean): String? {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)

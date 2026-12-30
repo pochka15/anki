@@ -7,11 +7,11 @@ mod shortcuts;
 
 use self::cards::draw_cards;
 use self::form::form_lines;
-use self::overlays::{draw_confirm, draw_entry, draw_picker};
+use self::overlays::{draw_entry, draw_picker};
 use self::park::draw_park_dialog;
 use self::repl::{HEIGHT as REPL_HEIGHT, draw_repl};
 use self::shortcuts::shortcuts_line;
-use super::app::{App, Form, Overlay, Target};
+use super::app::{App, Form, Target};
 use super::text::{Kind, clip};
 use crate::backend::http::Transport;
 use ratatui::Frame;
@@ -92,10 +92,8 @@ pub fn draw<T: Transport + 'static>(frame: &mut Frame, app: &App<T>) {
         shortcuts,
     );
 
-    match &app.overlay {
-        Some(Overlay::Picker(picker)) => draw_picker(frame, picker),
-        Some(Overlay::Confirm { prompt, .. }) => draw_confirm(frame, prompt),
-        None => {}
+    if let Some(picker) = &app.picker {
+        draw_picker(frame, picker);
     }
 }
 

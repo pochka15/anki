@@ -1,12 +1,12 @@
-use super::{ACCENT, block, centered, key_span};
+use super::{ACCENT, block, centered};
 use crate::backend::http::Transport;
 use crate::tui::app::{App, PickKind, Picker};
 use crate::tui::text::clip;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, List, ListItem, ListState, Padding, Paragraph, Wrap};
+use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph};
 
 pub(super) fn draw_entry<T: Transport + 'static>(frame: &mut Frame, app: &App<T>, area: Rect) {
     let Some(entry) = &app.entry else {
@@ -51,25 +51,4 @@ pub(super) fn draw_picker(frame: &mut Frame, picker: &Picker) {
         .highlight_symbol("> ")
         .highlight_style(Style::new().add_modifier(Modifier::BOLD).fg(ACCENT));
     frame.render_stateful_widget(list, list_area, &mut state);
-}
-
-pub(super) fn draw_confirm(frame: &mut Frame, prompt: &str) {
-    let area = centered(frame.area(), 64, 6);
-    frame.render_widget(Clear, area);
-    let lines = vec![
-        Line::from(Span::styled(prompt.to_string(), Style::new().fg(Color::Yellow))),
-        Line::raw(""),
-        Line::from(vec![
-            key_span("y"),
-            Span::raw(" yes   "),
-            key_span("n"),
-            Span::raw(" cancel"),
-        ]),
-    ];
-    frame.render_widget(
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: true })
-            .block(block("confirm", true).padding(Padding::horizontal(1))),
-        area,
-    );
 }

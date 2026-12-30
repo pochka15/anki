@@ -33,8 +33,8 @@ impl<T: Transport> Client<T> {
         self.call(Method::Patch, path, &[], Some(Body::Json(body)))
     }
 
-    pub fn post_query(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
-        self.call(Method::Post, path, query, None)
+    pub fn post_empty(&self, path: &str) -> Result<Value, String> {
+        self.call(Method::Post, path, &[], None)
     }
 
     pub fn post_multipart(&self, path: &str, form: Multipart) -> Result<Value, String> {

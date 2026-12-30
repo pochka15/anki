@@ -45,19 +45,6 @@ impl Picker {
     }
 }
 
-/// A command that was refused until the user agrees; repeated with the takeover or yes flag.
-#[derive(Debug, PartialEq)]
-pub enum Retry {
-    Add { question: String },
-    Edit { id: String },
-}
-
-#[derive(Debug)]
-pub enum Overlay {
-    Picker(Picker),
-    Confirm { prompt: String, retry: Retry },
-}
-
 impl<T: Transport + 'static> App<T> {
     pub(super) fn open_picker(&mut self) {
         let items = match self.engine.collections() {
@@ -74,12 +61,12 @@ impl<T: Transport + 'static> App<T> {
             .collect();
         // Stable, so collections never opened keep the server's order after the recent ones.
         items.sort_by_key(|i| recent.iter().position(|r| *r == i.id).unwrap_or(usize::MAX));
-        self.overlay = Some(Overlay::Picker(Picker {
+        self.picker = Some(Picker {
             kind: PickKind::Collection,
             items,
             filter: String::new(),
             cursor: 0,
-        }));
+        });
     }
 
     pub(super) fn open_card_picker(&mut self) {
@@ -97,55 +84,41 @@ impl<T: Transport + 'static> App<T> {
                 id: card_id(c).unwrap_or("").to_string(),
             })
             .collect();
-        self.overlay = Some(Overlay::Picker(Picker {
+        self.picker = Some(Picker {
             kind: PickKind::Card,
             items,
             filter: String::new(),
             cursor: 0,
-        }));
+        });
     }
 
-    /// Puts the overlay back unless the key closed it.
-    pub(super) fn overlay_key(&mut self, overlay: Overlay, key: KeyEvent) {
-        match overlay {
-            Overlay::Picker(mut picker) => {
-                let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-                match key.code {
-                    KeyCode::Esc => return,
-                    KeyCode::Enter => {
-                        if let Some(id) = picker.visible().get(picker.cursor).map(|i| i.id.clone()) {
-                            self.pick(picker.kind, &id);
-                        }
-                        return;
-                    }
-                    KeyCode::Down => picker.cursor += 1,
-                    KeyCode::Char('n') if ctrl => picker.cursor += 1,
-                    KeyCode::Up => picker.cursor = picker.cursor.saturating_sub(1),
-                    KeyCode::Char('p') if ctrl => picker.cursor = picker.cursor.saturating_sub(1),
-                    KeyCode::Char(c) if !ctrl => {
-                        picker.filter.push(c);
-                        picker.cursor = 0;
-                    }
-                    _ => {
-                        if delete_key(&mut picker.filter, key) {
-                            picker.cursor = 0;
-                        }
-                    }
+    /// Puts the picker back unless the key closed it.
+    pub(super) fn picker_key(&mut self, mut picker: Picker, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                if let Some(id) = picker.visible().get(picker.cursor).map(|i| i.id.clone()) {
+                    self.pick(picker.kind, &id);
                 }
-                picker.cursor = picker.cursor.min(picker.visible().len().saturating_sub(1));
-                self.overlay = Some(Overlay::Picker(picker));
+                return;
             }
-            Overlay::Confirm { retry, .. } => {
-                if matches!(key.code, KeyCode::Char('y' | 'Y') | KeyCode::Enter) {
-                    let result = match retry {
-                        Retry::Add { question } => self.engine.add(&question, true),
-                        Retry::Edit { id } => self.engine.edit(Some(&id), true),
-                    };
-                    self.show_edit(result, None);
-                    self.refresh();
+            KeyCode::Down => picker.cursor += 1,
+            KeyCode::Char('n') if ctrl => picker.cursor += 1,
+            KeyCode::Up => picker.cursor = picker.cursor.saturating_sub(1),
+            KeyCode::Char('p') if ctrl => picker.cursor = picker.cursor.saturating_sub(1),
+            KeyCode::Char(c) if !ctrl => {
+                picker.filter.push(c);
+                picker.cursor = 0;
+            }
+            _ => {
+                if delete_key(&mut picker.filter, key) {
+                    picker.cursor = 0;
                 }
             }
         }
+        picker.cursor = picker.cursor.min(picker.visible().len().saturating_sub(1));
+        self.picker = Some(picker);
     }
 
     pub(super) fn pick(&mut self, kind: PickKind, id: &str) {
@@ -157,7 +130,7 @@ impl<T: Transport + 'static> App<T> {
         }
         self.drop_insert();
         let result = self.engine.open(id);
-        self.show(result, None);
+        self.show(result);
         self.cursor = 0;
         self.refresh();
     }

@@ -9,7 +9,7 @@ mod repl;
 mod tests;
 
 pub use form::{Form, Target, Toast};
-pub use picker::{Overlay, PickKind, Picker, Retry};
+pub use picker::{PickKind, Picker};
 pub use repl::{Command, HELP, NO_PARK_WHILE_EDITING, Repl, parked_index};
 
 use super::text::Kind;
@@ -29,7 +29,7 @@ pub struct Entry {
 
 pub struct App<T: Transport + 'static> {
     engine: Engine<T>,
-    pub overlay: Option<Overlay>,
+    pub picker: Option<Picker>,
     pub entry: Option<Entry>,
     pub form: Option<Form>,
     toast: Option<Toast>,
@@ -69,7 +69,7 @@ impl<T: Transport + 'static> App<T> {
     pub fn new(engine: Engine<T>) -> Self {
         let mut app = App {
             engine,
-            overlay: None,
+            picker: None,
             entry: None,
             form: None,
             toast: None,
@@ -153,32 +153,23 @@ impl<T: Transport + 'static> App<T> {
         }
     }
 
-    /// Shows a command's result; a refused command that can be repeated with a flag becomes a confirm popup.
-    pub(super) fn show(&mut self, result: Result<String, Failure>, retry: Option<Retry>) {
+    pub(super) fn show(&mut self, result: Result<String, Failure>) {
         match result {
             Ok(text) => self.set_status(Kind::Info, one_line(&text)),
-            Err(failure @ Failure::NeedsTakeover { .. }) if retry.is_some() => {
-                let prompt = failure.to_string();
-                self.set_status(Kind::Error, prompt.clone());
-                self.overlay = Some(Overlay::Confirm {
-                    prompt,
-                    retry: retry.unwrap(),
-                });
-            }
             Err(failure) => self.set_status(Kind::Error, one_line(&failure.to_string())),
         }
     }
 
     /// `show` for a command that starts editing: the file path after the card id is left to `cp-path`.
-    pub(super) fn show_edit(&mut self, result: Result<String, Failure>, retry: Option<Retry>) {
+    pub(super) fn show_edit(&mut self, result: Result<String, Failure>) {
         let result = result.map(|text| {
             let id = text.split_whitespace().next().unwrap_or("");
             format!("editing {id}")
         });
-        self.show(result, retry);
+        self.show(result);
     }
 
-    /// Polled: reports a takeover of the edit session by the web.
+    /// Polled: reports when the edit session ended or moved.
     pub fn tick(&mut self) {
         self.expire_toast();
         self.read_preview();
@@ -197,8 +188,8 @@ impl<T: Transport + 'static> App<T> {
             return;
         }
         self.expire_toast();
-        if let Some(overlay) = self.overlay.take() {
-            self.overlay_key(overlay, key);
+        if let Some(picker) = self.picker.take() {
+            self.picker_key(picker, key);
         } else if self.entry.is_some() {
             self.entry_key(key);
         } else if self.form.is_some() {

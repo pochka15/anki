@@ -1,4 +1,4 @@
-use super::{App, Entry, Kind, Retry, card_id};
+use super::{App, Entry, Kind, card_id};
 use crate::backend::http::Transport;
 use crate::tui::text::delete_key;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -35,7 +35,7 @@ impl<T: Transport + 'static> App<T> {
             KeyCode::Char('s') => self.toggle_park(),
             KeyCode::Char('c') if self.editing() => {
                 let result = self.engine.path();
-                self.show(result, None);
+                self.show(result);
             }
             KeyCode::Char('d') if self.park_open() => self.drop_parked(),
             KeyCode::Esc => self.escape(),
@@ -64,7 +64,7 @@ impl<T: Transport + 'static> App<T> {
             self.close_park();
         } else if self.editing() {
             let result = self.engine.done();
-            self.show(result, None);
+            self.show(result);
             self.drop_insert();
             self.refresh();
         }
@@ -85,8 +85,8 @@ impl<T: Transport + 'static> App<T> {
         };
         self.close_park();
         self.drop_insert();
-        let result = self.engine.edit(Some(&id), false);
-        self.show_edit(result, Some(Retry::Edit { id }));
+        let result = self.engine.edit(Some(&id));
+        self.show_edit(result);
         self.refresh();
     }
 
@@ -97,14 +97,14 @@ impl<T: Transport + 'static> App<T> {
             self.engine.select_card(&id);
         }
         let result = self.engine.yank();
-        self.show(result, None);
+        self.show(result);
     }
 
     pub(super) fn pull_from_browser(&mut self) {
         self.close_park();
         self.drop_insert();
         let result = self.engine.pull();
-        self.show(result, None);
+        self.show(result);
         self.cursor = 0;
         self.refresh();
         self.locate_state_card();
@@ -125,8 +125,8 @@ impl<T: Transport + 'static> App<T> {
                     return;
                 };
                 let question = entry.buffer.trim().to_string();
-                let result = self.engine.add(&question, false);
-                self.show_edit(result, Some(Retry::Add { question }));
+                let result = self.engine.add(&question);
+                self.show_edit(result);
                 self.refresh();
                 self.cursor = self.cards.len().saturating_sub(1);
             }

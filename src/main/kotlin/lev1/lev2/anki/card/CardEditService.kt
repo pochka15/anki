@@ -30,12 +30,8 @@ class CardEditService(
 
   fun currentSession(): EditSession? = session
 
-  /** The same owner may switch cards freely; another owner's session needs [takeover]. */
   @Synchronized
-  fun startEdit(card: Card, owner: EditOwner = EditOwner.WEB, takeover: Boolean = false): EditSession {
-    val current = session
-    if (current != null && current.owner != owner && !takeover) throw EditConflictException(current)
-
+  fun startEdit(card: Card): EditSession {
     val editFile = ankiProperties.localFile().absoluteFile
     editFile.parentFile?.mkdirs()
     ensureWatching()
@@ -44,7 +40,7 @@ class CardEditService(
     flushPending()
     val card = cardRepository.findByIdOrNull(card.id) ?: card
 
-    val started = EditSession(card.id, owner)
+    val started = EditSession(card.id)
     session = started
 
     val embedIds = card.resourceLinks.filter { it.source == ResourceSource.EMBEDDED }.map { it.id }

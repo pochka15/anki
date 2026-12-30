@@ -10,7 +10,7 @@ export function EditSessionBadge({
   if (!session) return null;
   return (
     <span className="rounded-md border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-      editing in {session.owner}
+      editing in the CLI
       {position ? ` · #${position}` : ""}
     </span>
   );

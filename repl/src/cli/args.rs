@@ -6,7 +6,6 @@ pub struct Opts {
     pub yes: bool,
     pub force: bool,
     pub open: bool,
-    pub takeover: bool,
     pub dry_run: bool,
     pub allow_missing: bool,
     /// `-c`: the collection to use instead of the one the TUI has open.
@@ -32,7 +31,6 @@ pub fn parse(args: &[String]) -> Result<Opts, String> {
             "--yes" => opts.yes = true,
             "--force" => opts.force = true,
             "--open" => opts.open = true,
-            "--takeover" => opts.takeover = true,
             "--dry-run" => opts.dry_run = true,
             "--allow-missing" => opts.allow_missing = true,
             "-c" | "--collection" => opts.collection = Some(value(arg)?),
@@ -62,7 +60,7 @@ mod tests {
     fn flags_are_taken_out_wherever_they_are() {
         let opts = parse(&words("a --json b -c Rust c --yes")).unwrap();
         assert_eq!(opts.words, ["a", "b", "c"]);
-        assert!(opts.json && opts.yes && !opts.takeover);
+        assert!(opts.json && opts.yes && !opts.force);
         assert_eq!(opts.collection.as_deref(), Some("Rust"));
     }
 

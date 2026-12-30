@@ -71,7 +71,7 @@ impl<T: Transport + 'static> App<T> {
         if self.insert.is_none() {
             match self.engine.insert_session() {
                 Ok(session) => self.insert = Some(session),
-                Err(failure) => return self.show(Err(failure), None),
+                Err(failure) => return self.show(Err(failure)),
             }
         }
         let Some(session) = self.insert.as_mut() else {

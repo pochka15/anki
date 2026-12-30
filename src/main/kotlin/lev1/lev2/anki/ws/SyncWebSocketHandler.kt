@@ -39,7 +39,7 @@ class SyncWebSocketHandler(
 
   @EventListener
   fun onEditSessionStarted(event: EditSessionStartedEvent) {
-    broadcast("session:started ${event.session.owner.wire} ${event.session.cardId}")
+    broadcast("session:started ${event.session.cardId}")
   }
 
   @EventListener

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 pub use app::App;
 
 const POLL: Duration = Duration::from_millis(250);
-/// How often to check that the web has not taken the edit session over.
+/// How often to check that the edit session is still on the same card.
 const TICK: Duration = Duration::from_secs(3);
 
 pub fn run<T: Transport + 'static>(engine: Engine<T>) -> Result<(), String> {

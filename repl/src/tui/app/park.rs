@@ -30,7 +30,7 @@ impl<T: Transport + 'static> App<T> {
             return;
         }
         let result = self.engine.apply(Some(&(self.park_cursor + 1).to_string()));
-        self.show(result, None);
+        self.show(result);
         self.refresh_parked();
         self.refresh();
     }

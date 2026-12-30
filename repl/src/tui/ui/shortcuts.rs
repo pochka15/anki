@@ -4,7 +4,7 @@ use crate::tui::app::App;
 use ratatui::text::Line;
 
 pub(super) fn shortcuts_line<T: Transport + 'static>(app: &App<T>) -> Line<'static> {
-    if app.overlay.is_some() {
+    if app.picker.is_some() {
         return Line::from("type to filter · up/down or ctrl+n/ctrl+p move · enter pick · esc cancel");
     }
     if app.entry.is_some() {

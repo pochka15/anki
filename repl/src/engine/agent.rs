@@ -841,7 +841,7 @@ mod tests {
     }
 
     fn session_of(card: &str) -> Result<Response, String> {
-        ok(json!({"session":{"cardId":card,"owner":"web","startedAt":"x"}}))
+        ok(json!({"session":{"cardId":card,"startedAt":"x"}}))
     }
 
     struct Rig {

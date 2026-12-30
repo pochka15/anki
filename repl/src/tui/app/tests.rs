@@ -36,12 +36,12 @@ fn cards() -> Resp {
     )
 }
 
-fn web_session() -> Resp {
-    Fake::ok(&json!({"session":{"cardId":CARD,"owner":"web","startedAt":"x"}}).to_string())
+fn other_session() -> Resp {
+    Fake::ok(&json!({"session":{"cardId":OTHER,"startedAt":"x"}}).to_string())
 }
 
-fn cli_session() -> Resp {
-    Fake::ok(&json!({"session":{"cardId":CARD,"owner":"cli","startedAt":"x"}}).to_string())
+fn session() -> Resp {
+    Fake::ok(&json!({"session":{"cardId":CARD,"startedAt":"x"}}).to_string())
 }
 
 fn file(content: &str) -> Resp {
@@ -155,13 +155,13 @@ fn one_opens_the_picker_with_the_five_most_recent_collections() {
     ];
     let mut r = rig("picker-recent", state, vec![many_collections()]);
     keys(&mut r.app, "1");
-    let Some(Overlay::Picker(p)) = &r.app.overlay else {
+    let Some(p) = &r.app.picker else {
         panic!("picker expected")
     };
     let labels: Vec<_> = p.visible().iter().map(|i| i.label.as_str()).collect();
     assert_eq!(labels, ["Coll 6", "Coll 3", "Coll 0", "Coll 1", "Coll 2"]);
     keys(&mut r.app, "coll 7");
-    let Some(Overlay::Picker(p)) = &r.app.overlay else {
+    let Some(p) = &r.app.picker else {
         panic!("picker expected")
     };
     assert_eq!(p.visible().len(), 1, "typing searches all of them");
@@ -178,7 +178,7 @@ fn picking_a_collection_opens_it_and_makes_it_the_most_recent() {
     keys(&mut r.app, "1");
     keys(&mut r.app, "COR");
     press(&mut r.app, KeyCode::Enter);
-    assert!(r.app.overlay.is_none());
+    assert!(r.app.picker.is_none());
     assert_eq!(r.app.collection_label(), "Kotlin Coroutines");
     assert_eq!(r.app.status, (Kind::Info, "opened Kotlin Coroutines".into()));
     assert_eq!(r.app.cards.len(), 2);
@@ -190,7 +190,7 @@ fn escape_closes_the_picker() {
     let mut r = rig("picker-esc", State::default(), vec![collections()]);
     keys(&mut r.app, "1");
     press(&mut r.app, KeyCode::Esc);
-    assert!(r.app.overlay.is_none());
+    assert!(r.app.picker.is_none());
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn slash_searches_the_cards_and_moves_the_cursor() {
     let mut r = rig("card-search", open_state(), vec![cards()]);
     keys(&mut r.app, "/");
     keys(&mut r.app, "lifetime");
-    let Some(Overlay::Picker(p)) = &r.app.overlay else {
+    let Some(p) = &r.app.picker else {
         panic!("picker expected")
     };
     assert_eq!(p.kind, PickKind::Card);
@@ -351,7 +351,6 @@ fn question_mark_toggles_the_shortcuts_at_the_bottom() {
 fn add_asks_for_the_question_then_starts_editing() {
     let responses = vec![
         cards(),                                   // App::new refresh
-        Fake::ok(r#"{"session":null}"#),           // add: session check
         cards(),                                   // add: sort order
         Fake::ok(&json!({"id":CARD}).to_string()), // add: create
         Fake::ok(""),                              // add: start edit
@@ -383,44 +382,6 @@ fn escape_cancels_the_add_entry() {
     keys(&mut r.app, "ab");
     press(&mut r.app, KeyCode::Esc);
     assert!(r.app.entry.is_none());
-}
-
-#[test]
-fn edit_conflict_asks_before_taking_over() {
-    let responses = vec![
-        cards(),       // App::new
-        cards(),       // edit: resolve id
-        web_session(), // edit: session check -> refused
-        cards(),       // refresh after the refused edit
-        cards(),       // confirm yes: resolve id
-        web_session(), // session check (takeover allowed)
-        Fake::ok(""),  // start edit
-        Fake::ok(r#"{"path":"/p"}"#),
-        cards(), // refresh
-    ];
-    let mut r = rig("takeover", open_state(), responses);
-    press(&mut r.app, KeyCode::Enter);
-    let Some(Overlay::Confirm { prompt, retry }) = &r.app.overlay else {
-        panic!("confirm expected")
-    };
-    assert!(prompt.contains("web is editing"));
-    assert_eq!(*retry, Retry::Edit { id: CARD.into() });
-    assert_eq!(r.app.status.0, Kind::Error);
-
-    keys(&mut r.app, "y");
-    assert!(r.app.overlay.is_none());
-    assert!(r.app.editing());
-    assert_eq!(r.app.status, (Kind::Info, "editing 3a1f0000".into()));
-}
-
-#[test]
-fn declining_the_takeover_changes_nothing() {
-    let responses = vec![cards(), cards(), web_session(), cards()];
-    let mut r = rig("takeover-no", open_state(), responses);
-    press(&mut r.app, KeyCode::Enter);
-    keys(&mut r.app, "n");
-    assert!(r.app.overlay.is_none());
-    assert!(!r.app.editing());
 }
 
 #[test]
@@ -535,7 +496,7 @@ fn unpark_in_the_repl_inserts_into_the_edited_card() {
     let with_placeholder = file(FILE_1);
     let responses = vec![
         cards(),          // App::new
-        cli_session(),    // apply, session check
+        session(),        // apply, session check
         with_placeholder, // edit file
         Fake::ok("{}"),   // the embed
         cards(),          // refresh
@@ -567,7 +528,7 @@ fn unpark_picks_by_title_or_number() {
 #[test]
 fn ctrl_v_on_an_edited_card_opens_a_form_that_pushes_the_cards_down() {
     // App::new; insert_session: session check + edit file; paste: edit file
-    let responses = vec![cards(), cli_session(), file(FILE_1), file(FILE_1)];
+    let responses = vec![cards(), session(), file(FILE_1), file(FILE_1)];
     let mut r = rig("paste-form", editing_state(), responses);
     r.clipboard.clip.replace(Clip::Text("fn main() {}".into()));
     let before = row_of(&screen(&r.app, 100, 20), "What is a lifetime?");
@@ -595,7 +556,7 @@ fn filling_the_form_inserts_and_shows_a_message_for_one_second() {
     // App::new; insert_session: session + file; paste: file; submit: POST embed, file
     let responses = vec![
         cards(),
-        cli_session(),
+        session(),
         file(FILE_1),
         file(FILE_1),
         Fake::ok("{}"),
@@ -639,7 +600,7 @@ fn filling_the_form_inserts_and_shows_a_message_for_one_second() {
 
 #[test]
 fn escape_cancels_the_form() {
-    let responses = vec![cards(), cli_session(), file(FILE_1), file(FILE_1)];
+    let responses = vec![cards(), session(), file(FILE_1), file(FILE_1)];
     let mut r = rig("paste-cancel", editing_state(), responses);
     r.clipboard.clip.replace(Clip::Text("x".into()));
     ctrl_v(&mut r.app);
@@ -650,7 +611,7 @@ fn escape_cancels_the_form() {
 
 #[test]
 fn an_empty_clipboard_opens_no_form() {
-    let responses = vec![cards(), cli_session(), file(FILE_1), file(FILE_1)];
+    let responses = vec![cards(), session(), file(FILE_1), file(FILE_1)];
     let mut r = rig("paste-empty", editing_state(), responses);
     ctrl_v(&mut r.app);
     assert!(r.app.form.is_none());
@@ -722,7 +683,7 @@ fn enter_in_the_park_applies_the_selected_item_and_unparks_it() {
     let with_placeholder = file(FILE_1);
     let responses = vec![
         cards(),          // App::new
-        cli_session(),    // enter: apply, session check
+        session(),        // enter: apply, session check
         with_placeholder, // edit file
         Fake::ok("{}"),   // the embed
         cards(),          // refresh
@@ -736,7 +697,7 @@ fn enter_in_the_park_applies_the_selected_item_and_unparks_it() {
     assert_eq!(r.app.parked.len(), 1);
 
     press(&mut r.app, KeyCode::Enter);
-    assert!(r.app.overlay.is_none());
+    assert!(r.app.picker.is_none());
     assert!(r.app.parked.is_empty(), "status: {:?}", r.app.status);
     assert!(
         r.app.status.1.starts_with("applied [[snippet]]"),
@@ -759,14 +720,14 @@ fn only_uppercase_q_and_ctrl_c_quit() {
 }
 
 #[test]
-fn tick_reports_a_takeover_by_the_web() {
-    let mut r = rig("tick", editing_state(), vec![cards(), web_session()]);
+fn tick_reports_that_the_session_moved() {
+    let mut r = rig("tick", editing_state(), vec![cards(), other_session()]);
     assert!(r.app.editing());
     r.app.tick();
     assert!(!r.app.editing());
     assert_eq!(
         r.app.status,
-        (Kind::Warn, "web took over the edit session".into())
+        (Kind::Warn, "the edit session moved to another card".into())
     );
 }
 

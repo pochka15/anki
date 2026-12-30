@@ -38,7 +38,7 @@ pub(super) fn draw_repl<T: Transport + 'static>(frame: &mut Frame, app: &App<T>,
     ])];
     lines.extend(below(app));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
-    if focused && app.overlay.is_none() {
+    if focused && app.picker.is_none() {
         let x = inner.x + (prompt.len() + repl.input.chars().count()) as u16;
         frame.set_cursor_position((x.min(inner.right().saturating_sub(1)), inner.y));
     }
