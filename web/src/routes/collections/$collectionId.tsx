@@ -14,7 +14,7 @@ import { InlineTextEditor } from "@/components/inline-text-editor";
 import { useEditorShortcutsLock } from "@/lib/shortcuts/use-editor-shortcuts-lock";
 import { StagedImportCard } from "@/components/staged-import-card";
 import { PasteModal } from "@/components/paste-modal";
-import { EditSessionBadge, TakeoverDialog } from "@/components/edit-session";
+import { EditSessionBadge } from "@/components/edit-session";
 import { useEditSession } from "@/lib/hooks/use-edit-session";
 import type { WsStatus } from "@/lib/hooks/use-sync-websocket";
 import type { ApiCardItemData, ApiCreateCardRequest } from "@/lib/models/cards";
@@ -107,7 +107,6 @@ function CollectionPage() {
     question: string;
     answer: string;
   } | null>(null);
-  const [isEditing, setIsEditing] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [editCollectionOpened, setEditCollectionOpened] = useState(false);
   const [commandOpened, setCommandOpened] = useState(false);
@@ -147,14 +146,7 @@ function CollectionPage() {
     });
   };
 
-  const toggleEditing = () => {
-    setIsEditing((v) => !v);
-    setIsDeleting(false);
-  };
-  const toggleDeleting = () => {
-    setIsDeleting((v) => !v);
-    setIsEditing(false);
-  };
+  const toggleDeleting = () => setIsDeleting((v) => !v);
 
   useEditorShortcutsLock(draft !== null);
 
@@ -183,8 +175,7 @@ function CollectionPage() {
 
   const handleCardClick = (card: ApiCardItemData, i: number) => {
     setWindowData((w) => ({ ...w, cursor: i }));
-    if (isEditing) void edit.start(card.id);
-    else if (isDeleting) deleteCard({ cardId: card.id, collectionId });
+    if (isDeleting) deleteCard({ cardId: card.id, collectionId });
   };
 
   const handleDeleteCollection = () => {
@@ -274,18 +265,6 @@ function CollectionPage() {
         startInlineEdit();
         return true;
       }
-      if (key === "shift+E") {
-        const card = cards[fancy.cursor];
-        if (card) void edit.start(card.id);
-        return true;
-      }
-      if (key === "Escape") {
-        if (edit.session?.owner === "web") {
-          void edit.end();
-          return true;
-        }
-        return false;
-      }
       if (key === "a") {
         const card = createNewCard(collectionId, cards, fancy.cursor);
         addCardAfter(card, {
@@ -355,13 +334,6 @@ function CollectionPage() {
               }
             >
               <GraduationCap size={12} /> Study (s)
-            </Button>
-            <Button
-              size="sm"
-              variant={isEditing ? "default" : "outline"}
-              onClick={toggleEditing}
-            >
-              <Pencil size={12} /> Edit (will be removed)
             </Button>
             <Button
               size="sm"
@@ -450,12 +422,11 @@ function CollectionPage() {
             <KbdKey>K</KbdKey> reorder · <KbdKey>ctrl+d</KbdKey>/
             <KbdKey>ctrl+u</KbdKey> jump · <KbdKey>g</KbdKey>/<KbdKey>G</KbdKey>{" "}
             first/last · <KbdKey>l</KbdKey> flip · <KbdKey>z</KbdKey> center ·{" "}
-            <KbdKey>e</KbdKey> edit · <KbdKey>E</KbdKey> edit locally (will be
-            removed) · <KbdKey>a</KbdKey> add · <KbdKey>s</KbdKey> study ·{" "}
-            <KbdKey>Esc</KbdKey> stop editing · <KbdKey>r</KbdKey> rename ·{" "}
+            <KbdKey>e</KbdKey> edit · <KbdKey>a</KbdKey> add ·{" "}
+            <KbdKey>s</KbdKey> study · <KbdKey>r</KbdKey> rename ·{" "}
             <KbdKey>c</KbdKey> import · <KbdKey>:</KbdKey> command ·{" "}
-            <KbdKey>p</KbdKey> paste (while editing) · <KbdKey>y</KbdKey> copy
-            link · <KbdKey>P</KbdKey> open link
+            <KbdKey>p</KbdKey> paste (while editing in the CLI) ·{" "}
+            <KbdKey>y</KbdKey> copy link · <KbdKey>P</KbdKey> open link
           </p>
         )}
       </div>
@@ -473,12 +444,6 @@ function CollectionPage() {
       />
 
       <PasteModal show={pasteOpened} onClose={() => setPasteOpened(false)} />
-
-      <TakeoverDialog
-        pending={edit.pendingTakeover}
-        onConfirm={edit.confirmTakeover}
-        onCancel={edit.cancelTakeover}
-      />
     </>
   );
 }

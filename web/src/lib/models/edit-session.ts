@@ -9,8 +9,3 @@ export interface ApiEditSession {
 export interface ApiEditSessionResponse {
   session: ApiEditSession | null;
 }
-
-export interface ApiEditConflictResponse {
-  message: string;
-  session: ApiEditSession;
-}

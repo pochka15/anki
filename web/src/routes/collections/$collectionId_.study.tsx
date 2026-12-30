@@ -15,7 +15,7 @@ import {
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { InlineTextEditor } from "@/components/inline-text-editor";
 import { useEditorShortcutsLock } from "@/lib/shortcuts/use-editor-shortcuts-lock";
-import { EditSessionBadge, TakeoverDialog } from "@/components/edit-session";
+import { EditSessionBadge } from "@/components/edit-session";
 import { useEditSession } from "@/lib/hooks/use-edit-session";
 import type { WsStatus } from "@/lib/hooks/use-sync-websocket";
 import type {
@@ -154,8 +154,6 @@ function StudyPage() {
     if (!currentCard || !canDelete) return;
     if (!window.confirm("Delete this card?")) return;
     const wasLast = index === cards.length - 1;
-    if (edit.session?.cardId === currentCard.id && edit.session.owner === "web")
-      void edit.end();
     deleteCard(
       { cardId: currentCard.id, collectionId },
       {
@@ -201,10 +199,6 @@ function StudyPage() {
         startInlineEdit();
         return true;
       }
-      if (key === "shift+E") {
-        if (currentCard) void edit.start(currentCard.id);
-        return true;
-      }
       if (key === "y") {
         void copyPageLink();
         return true;
@@ -216,13 +210,6 @@ function StudyPage() {
       if (key === "shift+D") {
         deleteCurrentCard();
         return true;
-      }
-      if (key === "Escape") {
-        if (edit.session?.owner === "web") {
-          void edit.end();
-          return true;
-        }
-        return false;
       }
       return false;
     },
@@ -302,15 +289,6 @@ function StudyPage() {
           onClick={() => setShowAnswer("toggle")}
         >
           {showAnswer ? "Answer" : "Question"} (space)
-        </Button>
-        <Button
-          size="xs"
-          variant={isCurrentLocal ? "default" : "outline"}
-          onClick={() => {
-            if (currentCard) void edit.start(currentCard.id);
-          }}
-        >
-          Edit locally (will be removed)
         </Button>
         <Button
           size="xs"
@@ -419,16 +397,9 @@ function StudyPage() {
       <p className="text-xs text-muted-foreground">
         <KbdKey>h</KbdKey>/<KbdKey>l</KbdKey> prev/next · <KbdKey>space</KbdKey>{" "}
         flip · <KbdKey>j</KbdKey>/<KbdKey>k</KbdKey> resource ·{" "}
-        <KbdKey>e</KbdKey> edit · <KbdKey>E</KbdKey> edit locally (will be
-        removed) · <KbdKey>D</KbdKey> delete · <KbdKey>Esc</KbdKey> stop editing
-        · <KbdKey>y</KbdKey> copy link · <KbdKey>P</KbdKey> open link
+        <KbdKey>e</KbdKey> edit · <KbdKey>D</KbdKey> delete · <KbdKey>y</KbdKey>{" "}
+        copy link · <KbdKey>P</KbdKey> open link
       </p>
-
-      <TakeoverDialog
-        pending={edit.pendingTakeover}
-        onConfirm={edit.confirmTakeover}
-        onCancel={edit.cancelTakeover}
-      />
     </div>
   );
 }

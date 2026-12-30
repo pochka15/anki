@@ -11,10 +11,7 @@ import type {
   ApiReorderRequest,
   ApiUpdateCardRequest,
 } from "@/lib/models/cards";
-import type {
-  ApiEditOwner,
-  ApiEditSessionResponse,
-} from "@/lib/models/edit-session";
+import type { ApiEditSessionResponse } from "@/lib/models/edit-session";
 import type {
   ApiCollectionResponse,
   ApiCollectionsResponse,
@@ -62,16 +59,8 @@ export const deleteCard = (cardId: string) => delete_(`/api/cards/${cardId}`);
 export const reorderCards = (req: ApiReorderRequest) =>
   post<void>("/api/cards/reorder", req);
 
-export const startCardEdit = (
-  cardId: string,
-  { owner, takeover = false }: { owner: ApiEditOwner; takeover?: boolean }
-) =>
-  post<void>(`/api/cards/${cardId}/edit?owner=${owner}&takeover=${takeover}`);
-
 export const getEditSession = () =>
   get<ApiEditSessionResponse>("/api/cards/edit-session");
-
-export const endEditSession = () => delete_("/api/cards/edit-session");
 
 export const getEditFile = () =>
   get<{ content: string }>("/api/cards/edit-file");
