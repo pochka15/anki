@@ -112,7 +112,7 @@ anki-repl undo [n]                            # reverse entry n (default: the la
   position: positions shift after a delete or a move. A number of up to three
   digits is a position in the open collection.
 - If the user has the card open in the edit session, `set` goes through the
-  edit file so their editor reloads it; `patch`, `rm` and `mv` refuse that
+  bridge file so their editor reloads it; `patch`, `rm` and `mv` refuse that
   card until they run `done` in the TUI.
 - Every `set`, `patch`, `attach`, `rm`, `mv`, `sort` and `import` is logged with the cards as
   they were, also across sessions. `undo` reverses one; it refuses a card
@@ -184,9 +184,10 @@ Never recreate a card to add a file: its id and position would change.
 
 1. Discover the staging file:
    ```
-   curl {API_BASE}/api/cards/edit-file-path
+   curl {API_BASE}/api/bridge-file
    ```
-   returns `{ "path": "..." }`.
+   returns `{ "path": "...", "content": "..." }`: the *bridge file*, whose path the
+   user sets in the app under Settings.
 2. Tell the user that path before writing to it.
 3. Generate the cards per the preferences above and write the JSON
    (overwriting any existing content) to that path.

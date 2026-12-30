@@ -7,13 +7,9 @@
 ```env
 # Spring Boot API port (default is 8090)
 SERVER_PORT=8090
-
-# File used for local card edit sync
-LOCAL_FILE_PATH=/absolute/path/to/.anki-edit.md
-
-# Directory used by backend for bulk resources
-BULK_RESOURCES_DIR=/absolute/path/to/bulk-resources
 ```
+
+The bridge file and the bulk resources folder are set in the app, under Settings.
 
 ### 2. Frontend config (`web/.env`)
 

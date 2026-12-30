@@ -1,8 +1,6 @@
 procs:
   backend:
-    shell: >-
-      echo "You can edit vars in the .env" &&
-      ./gradlew bootRun
+    shell: ./gradlew bootRun
     cwd: .
 
   frontend:

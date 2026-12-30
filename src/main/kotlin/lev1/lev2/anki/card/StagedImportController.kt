@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Streams what the edit file stages for import. The state is polled while at least one client listens,
+ * Streams what the bridge file stages for import. The state is polled while at least one client listens,
  * and an event goes out on connect and whenever the staged cards or the missing resources change.
  */
 @RestController

@@ -58,7 +58,7 @@ export function getBulkImportFileStatus(
   content: string,
   parsed: ImportedJson | null
 ): string {
-  if (!content) return "No edit file found";
+  if (!content) return "No bridge file found";
   if (!parsed) return "Invalid cards JSON";
   return `${parsed.cards.length} card${parsed.cards.length === 1 ? "" : "s"} ready`;
 }

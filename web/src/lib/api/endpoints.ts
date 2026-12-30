@@ -11,6 +11,7 @@ import type {
   ApiReorderRequest,
   ApiUpdateCardRequest,
 } from "@/lib/models/cards";
+import type { ApiBridgeFile } from "@/lib/models/bridge-file";
 import type { ApiEditSessionResponse } from "@/lib/models/edit-session";
 import type {
   ApiCollectionResponse,
@@ -29,6 +30,7 @@ import type {
   ApiRepetitionsResponse,
   ApiUpdateRepetitionRequest,
 } from "@/lib/models/repetitions";
+import type { ApiSettings } from "@/lib/models/settings";
 
 // Cards
 
@@ -62,11 +64,7 @@ export const reorderCards = (req: ApiReorderRequest) =>
 export const getEditSession = () =>
   get<ApiEditSessionResponse>("/api/cards/edit-session");
 
-export const getEditFile = () =>
-  get<{ content: string }>("/api/cards/edit-file");
-
-export const getEditFilePath = () =>
-  get<{ path: string }>("/api/cards/edit-file-path");
+export const getBridgeFile = () => get<ApiBridgeFile>("/api/bridge-file");
 
 // Collections
 
@@ -97,6 +95,13 @@ export const updateCollection = (
 
 export const deleteCollection = (id: string) =>
   delete_(`/api/collections/${id}`);
+
+// Settings
+
+export const getSettings = () => get<ApiSettings>("/api/settings");
+
+export const updateSettings = (updates: Partial<ApiSettings>) =>
+  patch<ApiSettings>("/api/settings", updates);
 
 // Repetitions
 

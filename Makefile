@@ -3,7 +3,6 @@
 WITH_NODE := . "$$HOME/.nvm/nvm.sh" && nvm use default >/dev/null &&
 
 setup:
-	@test -f .env || cp .env.example .env
 	docker compose up -d
 	@echo "Waiting for postgres to be ready..."
 	@until docker exec $$(docker compose ps -q postgres) pg_isready; do \

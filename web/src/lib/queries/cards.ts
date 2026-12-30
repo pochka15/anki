@@ -7,7 +7,6 @@ import {
   getCard,
   getCardResources,
   getCardsByCollection,
-  getEditFilePath,
   reorderCards,
   updateCard,
 } from "@/lib/api/endpoints";
@@ -28,15 +27,7 @@ const keys = {
     [prefix, "by-collection", collectionId] as const,
   allResources: () => [prefix, "resources"] as const,
   cardResources: (cardId: string) => [prefix, "resources", cardId] as const,
-  editFilePath: () => [prefix, "edit-file-path"] as const,
 };
-
-export const useEditFilePath = () =>
-  useQuery({
-    queryKey: keys.editFilePath(),
-    queryFn: getEditFilePath,
-    staleTime: Infinity,
-  });
 
 export const useAllCards = ({ enabled }: { enabled?: boolean } = {}) =>
   useQuery({

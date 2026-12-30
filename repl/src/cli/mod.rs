@@ -28,7 +28,7 @@ const HELP: &[(&str, &str, &str)] = &[
         "start editing card n (1-based) or the current one",
     ),
     ("done", "", "stop editing"),
-    ("path", "", "copy the edit file path"),
+    ("path", "", "copy the bridge file path"),
     ("list", "", "numbered parked resources"),
     ("drop", "<n>", "remove parked resource n"),
     (
@@ -50,7 +50,7 @@ const HELP: &[(&str, &str, &str)] = &[
     (
         "set",
         "[card]",
-        "change a card: --q/--a text or --q-file/--a-file path (- is stdin), --dry-run; new [[name]] files are linked from the bulk dir (--allow-missing saves names without a file); the card being edited goes via the edit file",
+        "change a card: --q/--a text or --q-file/--a-file path (- is stdin), --dry-run; new [[name]] files are linked from the bulk dir (--allow-missing saves names without a file); the card being edited goes via the bridge file",
     ),
     ("rm", "<card>...", "delete cards, only with --yes"),
     (

@@ -1,4 +1,4 @@
-//! Just enough of the edit file format (`id`, question, answer, resources split by `----------`) to count `$$`.
+//! Just enough of the bridge file format (`id`, question, answer, resources split by `----------`) to count `$$`.
 
 pub const SEP: &str = "----------";
 pub const PLACEHOLDER: &str = "$$";
@@ -12,7 +12,7 @@ pub fn placeholders(content: &str) -> usize {
         .sum()
 }
 
-/// The edit file with the question and/or answer replaced, or `None` when the file is not `card_id`'s.
+/// The bridge file with the question and/or answer replaced, or `None` when the file is not `card_id`'s.
 pub fn with_texts(
     content: &str,
     card_id: &str,

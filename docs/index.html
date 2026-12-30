@@ -776,7 +776,7 @@
             <div class="cap">
                 <div class="eyebrow">Walkthrough 6/8</div>
                 <h2>Then jump into any editor.</h2>
-                <p><kbd>E</kbd> opens the card as a plain text file. Type in VS Code, vim or whatever you like, and the
+                <p><kbd>e</kbd> in the terminal client opens the card as a plain text file. Type in VS Code, vim or whatever you like, and the
                     browser follows your saves.</p></div>
             <div class="shot"><img data-src="img/editor.gif"
                                    alt="Editing a card in VS Code with the terminal client open beside it"></div>
@@ -820,8 +820,8 @@
                     <li><b>Keyboard first.</b> Vim-style keys for browsing, studying, reordering and editing. The mouse
                         works, but you never need it.
                     </li>
-                    <li><b>Your editor, not a form.</b> Press <kbd>Shift</kbd>+<kbd>E</kbd> and the card opens as a
-                        Markdown file. Save it and the web app updates.
+                    <li><b>Your editor, not a form.</b> Press <kbd>e</kbd> in the terminal client and the card
+                        opens as a plain file. Save it and the web app updates.
                     </li>
                     <li><b>Built for technical material.</b> Code snippets, syntax and diff highlighting, images and
                         Mermaid diagrams as card resources.
@@ -944,10 +944,6 @@
                         <td>edit inline</td>
                     </tr>
                     <tr>
-                        <td><kbd>E</kbd></td>
-                        <td>edit in your own editor</td>
-                    </tr>
-                    <tr>
                         <td><kbd>J</kbd> <kbd>K</kbd></td>
                         <td>move card down / up</td>
                     </tr>
@@ -990,8 +986,8 @@
                         <td>move between the card's resources</td>
                     </tr>
                     <tr>
-                        <td><kbd>e</kbd> <kbd>E</kbd></td>
-                        <td>fix a typo now, inline or in your editor</td>
+                        <td><kbd>e</kbd></td>
+                        <td>fix a typo now, inline</td>
                     </tr>
                     <tr>
                         <td><kbd>D</kbd></td>
@@ -1047,14 +1043,14 @@
     <section>
         <div class="eyebrow">Editing</div>
         <h2>Edit cards in the editor you already use.</h2>
-        <p class="lead">Press <kbd>E</kbd> on a card. The backend writes it to a plain file, watches it, and pushes
+        <p class="lead">Press <kbd>e</kbd> on a card in the terminal client. The backend writes it to the bridge file, watches it, and pushes
             every save back to the browser.</p>
         <div class="flow" style="margin-top:34px">
             <div class="node hot"><b>Browser</b><span>web app</span></div>
             <div class="arrow both">sync</div>
             <div class="node"><b>Backend</b><span>watcher + WebSocket</span></div>
             <div class="arrow both">files</div>
-            <div class="node"><b>Edit file</b><span>Markdown on disk</span></div>
+            <div class="node"><b>Bridge file</b><span>plain text on disk</span></div>
             <div class="arrow both">save</div>
             <div class="node"><b>Your editor</b><span>vim, VS Code, ...</span></div>
         </div>
@@ -1068,7 +1064,7 @@ with the rebase, so stacked branches stay linear.</pre>
             </div>
             <div class="col">
                 <ul class="points" style="font-size:21px;gap:12px">
-                    <li>While the edit file is open, the card in the browser follows it: each save you make is picked up
+                    <li>While the bridge file is open, the card in the browser follows it: each save you make is picked up
                         and shown within a moment.
                     </li>
                     <li>Paste a screenshot or file with <kbd>p</kbd> and it is stored as a resource and linked into the
@@ -1085,7 +1081,7 @@ with the rebase, so stacked branches stay linear.</pre>
         <h2>Four ways to import, from one card to a whole course.</h2>
         <div class="cols3" style="grid-template-columns:repeat(2,1fr);gap:18px;margin-top:26px">
             <div class="panel"><b>Staged import</b>
-                <p>Write or paste cards into the edit file, then pull them into the open collection from the Import
+                <p>Write or paste cards into the bridge file, then pull them into the open collection from the Import
                     page. Resources referenced with <code>[[name]]</code> are checked before anything is saved.</p>
             </div>
             <div class="panel"><b>Bulk create</b>
@@ -1155,7 +1151,7 @@ make install</pre>
             <div class="panel"><b>S3 / MinIO</b>
                 <p>Images and assets. MinIO runs locally in Docker, so nothing leaves your machine.</p></div>
             <div class="panel"><b>Local files</b>
-                <p>The edit file and a folder of bulk resources, which is how your editor and agents plug in.</p></div>
+                <p>The bridge file and a folder of bulk resources, which is how your editor and agents plug in.</p></div>
         </div>
         <p class="note" style="margin-top:26px">The terminal client (<code>repl/</code>) is a separate Rust crate that
             only speaks to the backend's HTTP API.</p>
@@ -1169,7 +1165,7 @@ make install</pre>
                 href="https://github.com/pvolok/mprocs">mprocs</a>.</p>
         <div class="body">
             <div class="col">
-      <pre><span class="c"># postgres + minio, .env, node deps</span>
+      <pre><span class="c"># postgres + minio, node deps</span>
 make setup
 
 <span class="c"># backend and frontend side by side (mprocs)</span>
@@ -1182,8 +1178,8 @@ make dev</pre>
 docker compose up -d
 ./gradlew bootRun
 cd web &amp;&amp; pnpm install &amp;&amp; pnpm dev</pre>
-                <p class="note">Set <code>LOCAL_FILE_PATH</code> and <code>BULK_RESOURCES_DIR</code> in
-                    <code>.env</code>. They are the edit file and the resources folder.</p>
+                <p class="note">The bridge file and the resources folder can be changed in the app, under
+                    Settings.</p>
             </div>
         </div>
         <p class="note" style="margin-top:6px">Source, issues and docs: <a href="https://github.com/pochka15/anki">github.com/pochka15/anki</a>

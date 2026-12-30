@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ImportPanel } from "@/components/import/import-panel";
-import { useEditFilePath } from "@/lib/queries/cards";
 import { useCollection } from "@/lib/queries/collections";
 
 export const Route = createFileRoute("/chat/")({
@@ -19,7 +18,6 @@ function ImportRoute() {
     id: collectionId ?? "",
     enabled: !!collectionId,
   });
-  const { data: editFilePath } = useEditFilePath();
 
   return (
     <div className="mx-auto flex h-screen w-full max-w-6xl flex-col gap-4 p-6">
@@ -31,7 +29,6 @@ function ImportRoute() {
           ctx={{
             collectionId,
             collectionName: collection?.name,
-            editFilePath: editFilePath?.path,
           }}
         />
       </div>

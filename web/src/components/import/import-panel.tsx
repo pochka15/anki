@@ -9,7 +9,6 @@ import { PromptBuilder } from "./prompt-builder";
 export interface ImportCtx {
   collectionId?: string;
   collectionName?: string;
-  editFilePath?: string;
 }
 
 type ItemId =
@@ -23,7 +22,7 @@ export function ImportPanel({ ctx }: { ctx: ImportCtx }) {
     ctx.collectionId && {
       id: "import-current" as const,
       label: `Import cards into "${ctx.collectionName ?? "this collection"}"`,
-      description: "Check the staged edit file for cards ready to import",
+      description: "Check the bridge file for cards ready to import",
     },
     {
       id: "bulk-create" as const,
@@ -59,7 +58,6 @@ export function ImportPanel({ ctx }: { ctx: ImportCtx }) {
         <ImportCurrentCollection
           collectionId={ctx.collectionId}
           collectionName={ctx.collectionName}
-          editFilePath={ctx.editFilePath}
           onDone={back}
         />
       )}

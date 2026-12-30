@@ -1,12 +1,12 @@
 package lev1.lev2.anki.card
 
-import lev1.lev2.anki.AnkiProperties
 import lev1.lev2.anki.asset.Asset
 import lev1.lev2.anki.asset.AssetRepository
 import lev1.lev2.anki.collection.Collection
 import lev1.lev2.anki.collection.CollectionRepository
 import lev1.lev2.anki.embed.Embed
 import lev1.lev2.anki.embed.EmbedRepository
+import lev1.lev2.anki.settings.SettingsService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -45,15 +45,15 @@ class CardControllerIntegrationTest {
     val postgres = PostgreSQLContainer("postgres:18")
 
     private val tempDir: Path = Files.createTempDirectory("anki-card-it-")
-    private val editFilePath: Path = tempDir.resolve("card-edit.txt")
+    private val bridgeFilePath: Path = tempDir.resolve("card-edit.txt")
     private val bulkResourcesDir: Path = tempDir.resolve("bulk-resources")
 
     @Suppress("unused")
     @JvmStatic
     @DynamicPropertySource
     fun registerDynamicProperties(registry: DynamicPropertyRegistry) {
-      registry.add("anki.local-file-path") { editFilePath.toString() }
-      registry.add("anki.bulk-resources-dir") { bulkResourcesDir.toString() }
+      registry.add("anki.default-bridge-file-path") { bridgeFilePath.toString() }
+      registry.add("anki.default-bulk-resources-dir") { bulkResourcesDir.toString() }
     }
   }
 
@@ -61,7 +61,7 @@ class CardControllerIntegrationTest {
   private var port: Int = 0
 
   @Autowired
-  private lateinit var ankiProperties: AnkiProperties
+  private lateinit var settingsService: SettingsService
 
   @Autowired
   private lateinit var cardRepository: CardRepository
@@ -89,10 +89,10 @@ class CardControllerIntegrationTest {
     collectionRepository.deleteAll()
     bulkImportBatchStore.clear()
 
-    Files.createDirectories(ankiProperties.bulkResourcesDir().toPath())
-    val editFile = ankiProperties.localFile().toPath()
-    Files.createDirectories(editFile.parent)
-    Files.deleteIfExists(editFile)
+    Files.createDirectories(settingsService.bulkResourcesDir().toPath())
+    val bridgeFile = settingsService.bridgeFile().toPath()
+    Files.createDirectories(bridgeFile.parent)
+    Files.deleteIfExists(bridgeFile)
   }
 
   @Nested
@@ -283,21 +283,21 @@ class CardControllerIntegrationTest {
         .exchange()
         .expectStatus().isNoContent
 
-      val content = awaitEditFileContent()
+      val content = awaitBridgeFileContent()
       assertThat(content.lineSequence().first().trim()).isEqualTo(card.id.toString())
       assertThat(content).contains("Question with [[utils]]")
       assertThat(content).contains("Answer")
       assertThat(content).contains("embedded;${embed.id};utils")
       assertThat(content).contains("asset;${asset.id};image")
 
-      val fetchedEditFile = restClient.get()
-        .uri("/api/cards/edit-file")
+      val fetchedBridgeFile = restClient.get()
+        .uri("/api/bridge-file")
         .exchange()
         .expectStatus().isOk()
-        .expectBody<EditFileResponse>()
+        .expectBody<BridgeFileResponse>()
         .returnResult()
         .responseBody!!
-      assertThat(fetchedEditFile.content).isEqualTo(content)
+      assertThat(fetchedBridgeFile.content).isEqualTo(content)
     }
 
     @Test
@@ -310,7 +310,7 @@ class CardControllerIntegrationTest {
         .exchange()
         .expectStatus().isNoContent
 
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
       val editedContent = """
         ${card.id}
@@ -326,9 +326,9 @@ class CardControllerIntegrationTest {
         ----------
       """.trimIndent()
 
-      ankiProperties.localFile().writeText(editedContent)
+      settingsService.bridgeFile().writeText(editedContent)
       Thread.sleep(160)
-      ankiProperties.localFile().appendText("\n")
+      settingsService.bridgeFile().appendText("\n")
 
       awaitUntil(timeout = Duration.ofSeconds(6)) {
         val updated = cardRepository.findById(card.id).orElse(null) ?: return@awaitUntil false
@@ -349,9 +349,9 @@ class CardControllerIntegrationTest {
       val card = card(collection = collection, question = "Q", answer = "A")
 
       restClient.post().uri("/api/cards/{id}/edit", card.id).exchange().expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
-      ankiProperties.localFile().writeText(
+      settingsService.bridgeFile().writeText(
         editedContent(
           cardId = card.id,
           question = "Q",
@@ -391,9 +391,9 @@ class CardControllerIntegrationTest {
       )
 
       restClient.post().uri("/api/cards/{id}/edit", card.id).exchange().expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
-      ankiProperties.localFile().writeText(
+      settingsService.bridgeFile().writeText(
         editedContent(
           cardId = card.id,
           question = "Q",
@@ -423,9 +423,9 @@ class CardControllerIntegrationTest {
       )
 
       restClient.post().uri("/api/cards/{id}/edit", card.id).exchange().expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
-      ankiProperties.localFile().writeText(
+      settingsService.bridgeFile().writeText(
         editedContent(
           cardId = card.id,
           question = "Q2",
@@ -471,9 +471,9 @@ class CardControllerIntegrationTest {
           .exchange()
           .expectStatus().isNoContent
 
-        awaitEditFileContent()
+        awaitBridgeFileContent()
 
-        ankiProperties.localFile().writeText(
+        settingsService.bridgeFile().writeText(
           editedContent(
             cardId = card.id,
             question = "Updated Q",
@@ -532,12 +532,12 @@ class CardControllerIntegrationTest {
     fun `ending the session clears it and the watcher stops saving`() {
       val card = card(collection = collection("end"), question = "Original", answer = "A")
       startEdit(card.id).expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
       restClient.delete().uri("/api/cards/edit-session").exchange().expectStatus().isNoContent
       assertThat(currentSession().session).isNull()
 
-      ankiProperties.localFile().writeText(
+      settingsService.bridgeFile().writeText(
         editedContent(card.id, question = "Changed after end", answer = "A", resourceLines = emptyList())
       )
       Thread.sleep(800)
@@ -549,9 +549,9 @@ class CardControllerIntegrationTest {
     fun `ending the session right after a write still saves that write`() {
       val card = card(collection = collection("end-flush"), question = "Original", answer = "A")
       startEdit(card.id).expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
-      ankiProperties.localFile().writeText(
+      settingsService.bridgeFile().writeText(
         editedContent(card.id, question = "Written just before done", answer = "A", resourceLines = emptyList())
       )
       restClient.delete().uri("/api/cards/edit-session").exchange().expectStatus().isNoContent
@@ -565,29 +565,29 @@ class CardControllerIntegrationTest {
       val a = card(collection = collection, question = "A original", answer = "A")
       val b = card(collection = collection, question = "B original", answer = "B")
       startEdit(a.id).expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
-      ankiProperties.localFile().writeText(
+      settingsService.bridgeFile().writeText(
         editedContent(a.id, question = "A edited", answer = "A", resourceLines = emptyList())
       )
       startEdit(b.id).expectStatus().isNoContent
 
       assertThat(cardRepository.findById(a.id).orElseThrow().questionText).isEqualTo("A edited")
-      assertThat(ankiProperties.localFile().readText()).contains("B original")
+      assertThat(settingsService.bridgeFile().readText()).contains("B original")
     }
 
     @Test
     fun `restarting the same card right after a write keeps the write`() {
       val card = card(collection = collection("restart-flush"), question = "Original", answer = "A")
       startEdit(card.id).expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
-      ankiProperties.localFile().writeText(
+      settingsService.bridgeFile().writeText(
         editedContent(card.id, question = "Typed in editor", answer = "A", resourceLines = emptyList())
       )
       startEdit(card.id).expectStatus().isNoContent
 
-      assertThat(ankiProperties.localFile().readText()).contains("Typed in editor")
+      assertThat(settingsService.bridgeFile().readText()).contains("Typed in editor")
     }
 
     @Test
@@ -596,9 +596,9 @@ class CardControllerIntegrationTest {
       val a = card(collection = collection, question = "Card A", answer = "A")
       val b = card(collection = collection, question = "Card B", answer = "B")
       startEdit(a.id).expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
 
-      ankiProperties.localFile().writeText(
+      settingsService.bridgeFile().writeText(
         editedContent(b.id, question = "Overwritten", answer = "B", resourceLines = emptyList())
       )
       Thread.sleep(800)
@@ -613,9 +613,9 @@ class CardControllerIntegrationTest {
       val a = card(collection = collection, question = "Card A")
       val b = card(collection = collection, question = "Card B")
       startEdit(a.id).expectStatus().isNoContent
-      awaitEditFileContent()
+      awaitBridgeFileContent()
       val foreign = editedContent(b.id, question = "Card B $$", answer = "B", resourceLines = emptyList())
-      ankiProperties.localFile().writeText(foreign)
+      settingsService.bridgeFile().writeText(foreign)
 
       restClient.post()
         .uri("/api/resources/embeds")
@@ -623,7 +623,7 @@ class CardControllerIntegrationTest {
         .exchange()
         .expectStatus().isEqualTo(409)
 
-      assertThat(ankiProperties.localFile().readText()).isEqualTo(foreign)
+      assertThat(settingsService.bridgeFile().readText()).isEqualTo(foreign)
     }
 
     @Test
@@ -829,9 +829,9 @@ class CardControllerIntegrationTest {
     return response.items
   }
 
-  private fun awaitEditFileContent(): String {
-    awaitUntil(timeout = Duration.ofSeconds(4)) { ankiProperties.localFile().exists() }
-    return ankiProperties.localFile().readText()
+  private fun awaitBridgeFileContent(): String {
+    awaitUntil(timeout = Duration.ofSeconds(4)) { settingsService.bridgeFile().exists() }
+    return settingsService.bridgeFile().readText()
   }
 
   private fun editedContent(
@@ -870,7 +870,7 @@ class CardControllerIntegrationTest {
     check(condition()) { "Condition did not complete within ${timeout.toMillis()} ms" }
   }
 
-  private data class EditFileResponse(val content: String)
+  private data class BridgeFileResponse(val content: String)
 
   private data class EditSessionDto(val cardId: UUID)
 

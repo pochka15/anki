@@ -1,7 +1,7 @@
 package lev1.lev2.anki.ws
 
 import lev1.lev2.anki.card.CardEditService
-import lev1.lev2.anki.card.EditFileChangedEvent
+import lev1.lev2.anki.card.BridgeFileChangedEvent
 import lev1.lev2.anki.card.EditSession
 import lev1.lev2.anki.card.EditSessionEndedEvent
 import lev1.lev2.anki.card.EditSessionStartedEvent
@@ -59,14 +59,14 @@ class SyncWebSocketHandlerTest {
   }
 
   @Test
-  fun `edit file changed broadcasts sync to open sessions only`() {
+  fun `bridge file changed broadcasts sync to open sessions only`() {
     val open1 = openSession()
     val open2 = openSession()
     val closed = closedSession()
     listOf(open1, open2, closed).forEach { handler.afterConnectionEstablished(it) }
 
     val cardId = UUID.randomUUID()
-    handler.onEditFileChanged(EditFileChangedEvent(cardId))
+    handler.onBridgeFileChanged(BridgeFileChangedEvent(cardId))
 
     verify(open1).sendMessage(TextMessage("sync $cardId"))
     verify(open2).sendMessage(TextMessage("sync $cardId"))

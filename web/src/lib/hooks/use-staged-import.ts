@@ -2,7 +2,7 @@ import { BASE_URL } from "@/lib/api/client";
 import type { ApiStagedImportState } from "@/lib/api/endpoints";
 import { useEffect, useState } from "react";
 
-/** Live view of what the edit file stages for import, or null when nothing importable is staged. */
+/** Live view of what the bridge file stages for import, or null when nothing importable is staged. */
 export const useStagedImport = () => {
   const [staged, setStaged] = useState<ApiStagedImportState | null>(null);
 

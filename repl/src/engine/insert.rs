@@ -35,7 +35,7 @@ impl<T: Transport> InsertSession<T> {
 
     /// Best effort: on failure the old count stays.
     fn refresh(&mut self) {
-        if let Ok(body) = self.client.get("/api/cards/edit-file", &[]) {
+        if let Ok(body) = self.client.get("/api/bridge-file", &[]) {
             self.remaining = card_file::placeholders(body["content"].as_str().unwrap_or(""));
         }
     }

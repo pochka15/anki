@@ -182,7 +182,7 @@ impl<T: Transport + 'static> Engine<T> {
         Ok(body["session"]["cardId"].as_str().map(String::from))
     }
 
-    /// Deleting or moving the card in the edit file would be undone by the next save of the editor.
+    /// Deleting or moving the card in the bridge file would be undone by the next save of the editor.
     pub(crate) fn refuse_session_cards(&self, cards: &[Value]) -> Result<(), Failure> {
         if let Some(editing) = self.session_card()?
             && cards.iter().any(|c| card_id(c) == editing)
@@ -248,26 +248,26 @@ impl<T: Transport + 'static> Engine<T> {
         Ok(lines.join("\n"))
     }
 
-    /// Writes the texts: into the edit file for the card of the edit session, else with a patch. Returns the way.
+    /// Writes the texts: into the bridge file for the card of the edit session, else with a patch. Returns the way.
     pub(crate) fn write_texts(&self, id: &str, texts: &Texts) -> Result<&'static str, Failure> {
         if self.session_card()?.as_deref() == Some(id) {
-            let path = self.edit_file_path()?;
+            let path = self.bridge_file_path()?;
             let content = std::fs::read_to_string(&path).map_err(|e| format!("reading {path}: {e}"))?;
             if [&texts.question, &texts.answer]
                 .iter()
                 .any(|t| t.as_deref().is_some_and(|t| t.contains(card_file::SEP)))
             {
                 return Err(format!(
-                    "the text contains {}, which the edit file uses as a separator",
+                    "the text contains {}, which the bridge file uses as a separator",
                     card_file::SEP
                 )
                 .into());
             }
             let updated =
                 card_file::with_texts(&content, id, texts.question.as_deref(), texts.answer.as_deref())
-                    .ok_or("the edit file holds another card (run `done` in the TUI first)")?;
+                    .ok_or("the bridge file holds another card (run `done` in the TUI first)")?;
             std::fs::write(&path, updated).map_err(|e| format!("writing {path}: {e}"))?;
-            return Ok("edit-file");
+            return Ok("bridge-file");
         }
         let mut body = json!({});
         if let Some(q) = &texts.question {
@@ -289,7 +289,7 @@ impl<T: Transport + 'static> Engine<T> {
             .ok()
     }
 
-    /// Changes the question and/or answer. The card of the edit session goes through the edit file, because the
+    /// Changes the question and/or answer. The card of the edit session goes through the bridge file, because the
     /// server saves that file over the card on the next write of the editor; any other card is patched.
     pub fn set(
         &self,
@@ -313,7 +313,7 @@ impl<T: Transport + 'static> Engine<T> {
         let answer = text_or_old(&texts.answer, "answerText");
         let has_references = !references(&question).is_empty() || !references(&answer).is_empty();
         let in_file = if has_references && self.session_card()?.as_deref() == Some(id.as_str()) {
-            let path = self.edit_file_path()?;
+            let path = self.bridge_file_path()?;
             let content = std::fs::read_to_string(&path).map_err(|e| format!("reading {path}: {e}"))?;
             Some(card_file::resource_names(&content, &id))
         } else {
@@ -392,7 +392,7 @@ impl<T: Transport + 'static> Engine<T> {
         let mut lines = vec![format!(
             "{} {via}{}",
             short_id(&id),
-            if via == "edit-file" {
+            if via == "bridge-file" {
                 " (saved when the server picks up the file)"
             } else {
                 ""
@@ -997,8 +997,8 @@ mod tests {
     }
 
     #[test]
-    fn set_rewrites_the_edit_file_for_the_card_being_edited() {
-        let file = std::env::temp_dir().join(format!("anki-repl-agent-editfile-{}.md", std::process::id()));
+    fn set_rewrites_the_bridge_file_for_the_card_being_edited() {
+        let file = std::env::temp_dir().join(format!("anki-repl-agent-bridgefile-{}.md", std::process::id()));
         std::fs::write(
             &file,
             format!("{A}\n\n----------\n\nOld Q\n\n----------\n\nOld A\n\n----------\n\n"),
@@ -1022,7 +1022,7 @@ mod tests {
             .set(Some("3a1f"), None, &texts, false, false, true)
             .unwrap();
         let out: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(out["via"], "edit-file");
+        assert_eq!(out["via"], "bridge-file");
         assert_eq!(out["question"]["after"], "New Q");
         let written = std::fs::read_to_string(&file).unwrap();
         let _ = std::fs::remove_file(&file);
@@ -2020,7 +2020,7 @@ mod tests {
             question: Some(text.into()),
             ..Texts::default()
         };
-        // `query` is only in the edit file so far, `shot` was in the text before.
+        // `query` is only in the bridge file so far, `shot` was in the text before.
         let (out, file) = run("edit-old", question("see [[query]]"), false);
         assert!(out.unwrap().contains("[[shot]] not linked while"));
         assert!(file.contains("see [[query]]"));

@@ -232,12 +232,12 @@ impl<T: Transport + 'static> Engine<T> {
         self.state.card_id = Some(card_id.to_string());
         self.state.selected_id = Some(card_id.to_string());
         self.save_state();
-        let path = self.edit_file_path()?;
+        let path = self.bridge_file_path()?;
         Ok(format!("{}  {path}", short_id(card_id)))
     }
 
-    pub(crate) fn edit_file_path(&self) -> Result<String, Failure> {
-        let body = self.client.get("/api/cards/edit-file-path", &[])?;
+    pub(crate) fn bridge_file_path(&self) -> Result<String, Failure> {
+        let body = self.client.get("/api/bridge-file", &[])?;
         body["path"]
             .as_str()
             .map(String::from)
@@ -311,7 +311,7 @@ impl<T: Transport + 'static> Engine<T> {
     }
 
     pub fn path(&self) -> Result<String, Failure> {
-        let path = self.edit_file_path()?;
+        let path = self.bridge_file_path()?;
         self.clipboard.copy(&path)?;
         Ok(path)
     }
@@ -411,7 +411,7 @@ impl<T: Transport + 'static> Engine<T> {
     }
 
     fn placeholders_left(&self) -> Result<usize, Failure> {
-        let file = self.client.get("/api/cards/edit-file", &[])?;
+        let file = self.client.get("/api/bridge-file", &[])?;
         Ok(card_file::placeholders(file["content"].as_str().unwrap_or("")))
     }
 
@@ -693,7 +693,7 @@ mod tests {
                 "GET /api/cards",
                 "POST /api/cards",
                 &format!("POST /api/cards/{CARD}/edit"),
-                "GET /api/cards/edit-file-path",
+                "GET /api/bridge-file",
             ]
         );
         let requests = r.engine.client.transport().requests.borrow();

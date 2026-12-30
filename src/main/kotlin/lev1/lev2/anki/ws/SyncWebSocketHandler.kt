@@ -1,7 +1,7 @@
 package lev1.lev2.anki.ws
 
 import lev1.lev2.anki.card.CardEditService
-import lev1.lev2.anki.card.EditFileChangedEvent
+import lev1.lev2.anki.card.BridgeFileChangedEvent
 import lev1.lev2.anki.card.EditSessionEndedEvent
 import lev1.lev2.anki.card.EditSessionStartedEvent
 import org.springframework.context.event.EventListener
@@ -33,7 +33,7 @@ class SyncWebSocketHandler(
   }
 
   @EventListener
-  fun onEditFileChanged(event: EditFileChangedEvent) {
+  fun onBridgeFileChanged(event: BridgeFileChangedEvent) {
     broadcast("sync ${event.cardId}")
   }
 

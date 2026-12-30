@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getEditFile } from "@/lib/api/endpoints";
+import { getBridgeFile } from "@/lib/api/endpoints";
 import { getBulkImportResourceState, parseBulkJson } from "@/lib/bulk-import";
 import { useBulkImport, useBulkResources } from "@/lib/queries/bulk";
 import { Button } from "@/components/ui/button";
@@ -8,18 +8,16 @@ import { cn } from "cn";
 export function ImportCurrentCollection({
   collectionId,
   collectionName,
-  editFilePath,
   onDone,
 }: {
   collectionId: string;
   collectionName?: string;
-  editFilePath?: string;
   onDone: () => void;
 }) {
   const name = collectionName ?? "this collection";
   const { data } = useQuery({
-    queryKey: ["edit-file"],
-    queryFn: getEditFile,
+    queryKey: ["bridge-file"],
+    queryFn: getBridgeFile,
     refetchInterval: 2000,
   });
   const { data: bulkResources } = useBulkResources();
@@ -32,10 +30,8 @@ export function ImportCurrentCollection({
     return (
       <div className="flex flex-col gap-2">
         <p className="text-sm whitespace-pre-wrap">
-          {`Oops, no staged cards found for "${name}" yet. Could you paste some cards JSON into your edit file (${
-            editFilePath
-              ? `\`${editFilePath}\``
-              : "wherever `LOCAL_FILE_PATH` points"
+          {`Oops, no staged cards found for "${name}" yet. Could you paste some cards JSON into your bridge file (${
+            data ? `\`${data.path}\`` : "see Settings"
           }) and try again? Here's a minimal example:`}
         </p>
         <pre className="w-fit max-w-full overflow-auto rounded-lg border bg-muted/50 p-3 text-xs">

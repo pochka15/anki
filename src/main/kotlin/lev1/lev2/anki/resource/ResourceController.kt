@@ -1,6 +1,5 @@
 package lev1.lev2.anki.resource
 
-import lev1.lev2.anki.AnkiProperties
 import lev1.lev2.anki.asset.AssetService
 import lev1.lev2.anki.card.BulkCardService
 import lev1.lev2.anki.card.BulkResourcesResponse
@@ -9,6 +8,7 @@ import lev1.lev2.anki.card.CardSerialization
 import lev1.lev2.anki.card.EditConflictException
 import lev1.lev2.anki.embed.CreateEmbedRequest
 import lev1.lev2.anki.embed.EmbedService
+import lev1.lev2.anki.settings.SettingsService
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.*
@@ -34,7 +34,7 @@ data class ResourceResponse(
 @RestController
 @RequestMapping("/api/resources")
 class ResourceController(
-  private val ankiProperties: AnkiProperties,
+  private val settingsService: SettingsService,
   private val embedService: EmbedService,
   private val assetService: AssetService,
   private val bulkCardService: BulkCardService,
@@ -46,28 +46,28 @@ class ResourceController(
 
   @GetMapping("/bulk-dir-path")
   fun getBulkDirPath(): Map<String, String> =
-    mapOf("path" to ankiProperties.bulkResourcesDir)
+    mapOf("path" to settingsService.bulkResourcesDir().path)
 
-  private fun readEditFile(): Pair<java.io.File, String> {
-    val editFile = ankiProperties.localFile()
-    if (!editFile.exists()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Edit file not found")
-    return editFile to editFile.readText()
+  private fun readBridgeFile(): Pair<java.io.File, String> {
+    val bridgeFile = settingsService.bridgeFile()
+    if (!bridgeFile.exists()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Bridge file not found")
+    return bridgeFile to bridgeFile.readText()
   }
 
   private fun extractCardId(fileContent: String): UUID {
     val cardId = CardSerialization.parseCardId(fileContent)
-      ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Card ID not found in edit file")
+      ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Card ID not found in bridge file")
     try {
       cardEditService.requireSessionCard(cardId)
     } catch (e: EditConflictException) {
-      throw ResponseStatusException(HttpStatus.CONFLICT, "Edit file holds a different card than the active session", e)
+      throw ResponseStatusException(HttpStatus.CONFLICT, "Bridge file holds a different card than the active session", e)
     }
     return cardId
   }
 
   @PostMapping("/embeds")
   fun createEmbed(@RequestBody req: EmbedRequest): ResourceResponse {
-    val (editFile, fileContent) = readEditFile()
+    val (bridgeFile, fileContent) = readBridgeFile()
     val cardId = extractCardId(fileContent)
 
     val embed = embedService.create(
@@ -79,7 +79,7 @@ class ResourceController(
       )
     )
 
-    editFile.writeText(CardSerialization.appendResourceLine(fileContent, req.title, "embedded", embed.id))
+    bridgeFile.writeText(CardSerialization.appendResourceLine(fileContent, req.title, "embedded", embed.id))
 
     return ResourceResponse(
       success = true,
@@ -97,13 +97,13 @@ class ResourceController(
     @RequestParam(required = false) alt: String?,
     @RequestParam(required = false) description: String?,
   ): ResourceResponse {
-    val (editFile, fileContent) = readEditFile()
+    val (bridgeFile, fileContent) = readBridgeFile()
     val cardId = extractCardId(fileContent)
 
     val resolvedTitle = title ?: (file.originalFilename ?: file.name).substringBeforeLast('.')
     val asset = assetService.upload(file, alt, description)
 
-    editFile.writeText(CardSerialization.appendResourceLine(fileContent, resolvedTitle, "asset", asset.id))
+    bridgeFile.writeText(CardSerialization.appendResourceLine(fileContent, resolvedTitle, "asset", asset.id))
 
     return ResourceResponse(
       success = true,

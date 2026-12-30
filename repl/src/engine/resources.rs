@@ -1,4 +1,4 @@
-//! Creating a resource also makes the server replace the first `$$` in the edit file with `[[title]]`.
+//! Creating a resource also makes the server replace the first `$$` in the bridge file with `[[title]]`.
 
 use crate::backend::client::Client;
 use crate::backend::http::{FilePart, Multipart, Transport};

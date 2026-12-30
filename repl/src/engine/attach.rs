@@ -95,7 +95,7 @@ impl<T: Transport + 'static> Engine<T> {
     }
 
     /// `question` and `answer` are the texts the card is about to have. `in_file` is only given for the card being
-    /// edited: the resources in the edit file, which the server may not have saved yet.
+    /// edited: the resources in the bridge file, which the server may not have saved yet.
     pub(crate) fn linking(
         &self,
         card: &Value,

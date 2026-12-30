@@ -81,7 +81,7 @@ fn below<T: Transport + 'static>(app: &App<T>) -> Vec<Line<'static>> {
             None => vec![],
         },
         Some((Command::Unpark, arg)) => parked_lines(app, arg),
-        Some((Command::CopyPath, _)) => vec![faded("copies the path of the edit file")],
+        Some((Command::CopyPath, _)) => vec![faded("copies the path of the bridge file")],
         // Still on the way to a command.
         None if !repl.ghost(&[]).is_empty() => vec![faded(HELP)],
         None => vec![faded(format!("unknown command, try: {HELP}"))],

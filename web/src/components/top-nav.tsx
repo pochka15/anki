@@ -14,5 +14,8 @@ export const TopNav = () => (
     <Link to="/repetitions" className={linkClass}>
       Repetitions
     </Link>
+    <Link to="/settings" className={linkClass}>
+      Settings
+    </Link>
   </nav>
 );

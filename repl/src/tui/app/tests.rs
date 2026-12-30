@@ -244,7 +244,7 @@ fn enter_edits_the_card_under_the_cursor() {
         cards(),                         // edit: resolve id
         Fake::ok(r#"{"session":null}"#), // session check
         Fake::ok(""),                    // start edit
-        Fake::ok(r#"{"path":"/p"}"#),    // edit file path
+        Fake::ok(r#"{"path":"/p"}"#),    // bridge file path
         cards(),                         // refresh
     ];
     let mut r = rig("enter-edits", open_state(), responses);
@@ -354,7 +354,7 @@ fn add_asks_for_the_question_then_starts_editing() {
         cards(),                                   // add: sort order
         Fake::ok(&json!({"id":CARD}).to_string()), // add: create
         Fake::ok(""),                              // add: start edit
-        Fake::ok(r#"{"path":"/p"}"#),              // add: edit file path
+        Fake::ok(r#"{"path":"/p"}"#),              // add: bridge file path
         cards(),                                   // refresh
     ];
     let mut r = rig("add", open_state(), responses);
@@ -466,7 +466,7 @@ fn the_repl_refuses_an_empty_clipboard_and_unknown_commands() {
 }
 
 #[test]
-fn cp_path_copies_the_edit_file_path() {
+fn cp_path_copies_the_bridge_file_path() {
     let responses = vec![cards(), Fake::ok(r#"{"path":"/x/edit.md"}"#)];
     let mut r = rig("repl-path", open_state(), responses);
     keys(&mut r.app, "2cp-");
@@ -497,7 +497,7 @@ fn unpark_in_the_repl_inserts_into_the_edited_card() {
     let responses = vec![
         cards(),          // App::new
         session(),        // apply, session check
-        with_placeholder, // edit file
+        with_placeholder, // bridge file
         Fake::ok("{}"),   // the embed
         cards(),          // refresh
     ];
@@ -527,7 +527,7 @@ fn unpark_picks_by_title_or_number() {
 
 #[test]
 fn ctrl_v_on_an_edited_card_opens_a_form_that_pushes_the_cards_down() {
-    // App::new; insert_session: session check + edit file; paste: edit file
+    // App::new; insert_session: session check + bridge file; paste: bridge file
     let responses = vec![cards(), session(), file(FILE_1), file(FILE_1)];
     let mut r = rig("paste-form", editing_state(), responses);
     r.clipboard.clip.replace(Clip::Text("fn main() {}".into()));
@@ -684,7 +684,7 @@ fn enter_in_the_park_applies_the_selected_item_and_unparks_it() {
     let responses = vec![
         cards(),          // App::new
         session(),        // enter: apply, session check
-        with_placeholder, // edit file
+        with_placeholder, // bridge file
         Fake::ok("{}"),   // the embed
         cards(),          // refresh
     ];

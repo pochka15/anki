@@ -1,6 +1,5 @@
 package lev1.lev2.anki.card
 
-import lev1.lev2.anki.AnkiProperties
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 import java.io.File
@@ -17,11 +16,8 @@ class CardController(
   private val cardService: CardService,
   private val cardEditService: CardEditService,
   private val bulkCardService: BulkCardService,
-  private val ankiProperties: AnkiProperties,
   private val bulkImportBatchStore: BulkImportBatchStore,
 ) {
-  private val editFile get() = ankiProperties.localFile()
-
   @GetMapping
   fun getAll(@RequestParam collectionId: UUID?): CardsResponse =
     CardsResponse(
@@ -63,7 +59,7 @@ class CardController(
   fun bulkImport(@RequestBody req: BulkImportRequest): CardsResponse =
     bulkCardService.bulkImport(req)
 
-  /** Writes the card to the local file so the user's external editor can pick it up. */
+  /** Writes the card to the bridge file so the user's external editor can pick it up. */
   @PostMapping("/{id}/edit")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   fun edit(@PathVariable id: UUID) {
@@ -77,14 +73,6 @@ class CardController(
   @DeleteMapping("/edit-session")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   fun endEditSession() = cardEditService.endEdit()
-
-  @GetMapping("/edit-file")
-  fun getEditFile(): Map<String, String> =
-    mapOf("content" to if (editFile.exists()) editFile.readText() else "")
-
-  @GetMapping("/edit-file-path")
-  fun getEditFilePath(): Map<String, String> =
-    mapOf("path" to ankiProperties.localFilePath)
 
   @PostMapping("/bulk-import-batch")
   @ResponseStatus(HttpStatus.NO_CONTENT)

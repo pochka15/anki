@@ -5,7 +5,7 @@ import { TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-/** Quick shortcut shown when the edit file stages cards: import them into this collection or dismiss. */
+/** Quick shortcut shown when the bridge file stages cards: import them into this collection or dismiss. */
 export function StagedImportCard({ collectionId }: { collectionId: string }) {
   const staged = useStagedImport();
   const bulkImport = useBulkImport();
@@ -36,7 +36,7 @@ export function StagedImportCard({ collectionId }: { collectionId: string }) {
       <div className="flex-1 space-y-1">
         <p className="text-sm">
           Want to import {cardCount} card{cardCount === 1 ? "" : "s"} from the
-          edit file?
+          bridge file?
         </p>
         {missing > 0 && (
           <p className="flex items-center gap-1.5 text-xs text-destructive">

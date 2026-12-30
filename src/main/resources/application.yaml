@@ -18,8 +18,9 @@ spring:
       max-request-size: 50MB
 
 anki:
-  local-file-path: ${LOCAL_FILE_PATH}
-  bulk-resources-dir: ${BULK_RESOURCES_DIR}
+  # Used until another path is saved in the settings page.
+  default-bridge-file-path: ${user.home}/anki/bridge.txt
+  default-bulk-resources-dir: ${user.home}/anki/resources
 
 s3:
   endpoint: http://localhost:9000

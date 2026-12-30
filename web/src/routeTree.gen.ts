@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as RepetitionsRouteImport } from './routes/repetitions'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ChatIndexRouteImport } from './routes/chat/index'
 import { Route as CollectionsCollectionIdRouteImport } from './routes/collections/$collectionId'
 import { Route as CollectionsCollectionIdStudyRouteImport } from './routes/collections/$collectionId_.study'
@@ -23,6 +24,11 @@ const IndexRoute = IndexRouteImport.update({
 const RepetitionsRoute = RepetitionsRouteImport.update({
   id: '/repetitions',
   path: '/repetitions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatIndexRoute = ChatIndexRouteImport.update({
@@ -45,6 +51,7 @@ const CollectionsCollectionIdStudyRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/repetitions': typeof RepetitionsRoute
+  '/settings': typeof SettingsRoute
   '/collections/$collectionId': typeof CollectionsCollectionIdRoute
   '/chat/': typeof ChatIndexRoute
   '/collections/$collectionId/study': typeof CollectionsCollectionIdStudyRoute
@@ -52,6 +59,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/repetitions': typeof RepetitionsRoute
+  '/settings': typeof SettingsRoute
   '/collections/$collectionId': typeof CollectionsCollectionIdRoute
   '/chat': typeof ChatIndexRoute
   '/collections/$collectionId/study': typeof CollectionsCollectionIdStudyRoute
@@ -60,6 +68,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/repetitions': typeof RepetitionsRoute
+  '/settings': typeof SettingsRoute
   '/collections/$collectionId': typeof CollectionsCollectionIdRoute
   '/chat/': typeof ChatIndexRoute
   '/collections/$collectionId_/study': typeof CollectionsCollectionIdStudyRoute
@@ -69,6 +78,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/repetitions'
+    | '/settings'
     | '/collections/$collectionId'
     | '/chat/'
     | '/collections/$collectionId/study'
@@ -76,6 +86,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/repetitions'
+    | '/settings'
     | '/collections/$collectionId'
     | '/chat'
     | '/collections/$collectionId/study'
@@ -83,6 +94,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/repetitions'
+    | '/settings'
     | '/collections/$collectionId'
     | '/chat/'
     | '/collections/$collectionId_/study'
@@ -91,6 +103,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   RepetitionsRoute: typeof RepetitionsRoute
+  SettingsRoute: typeof SettingsRoute
   CollectionsCollectionIdRoute: typeof CollectionsCollectionIdRoute
   ChatIndexRoute: typeof ChatIndexRoute
   CollectionsCollectionIdStudyRoute: typeof CollectionsCollectionIdStudyRoute
@@ -110,6 +123,13 @@ declare module '@tanstack/react-router' {
       path: '/repetitions'
       fullPath: '/repetitions'
       preLoaderRoute: typeof RepetitionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/chat/': {
@@ -139,6 +159,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   RepetitionsRoute: RepetitionsRoute,
+  SettingsRoute: SettingsRoute,
   CollectionsCollectionIdRoute: CollectionsCollectionIdRoute,
   ChatIndexRoute: ChatIndexRoute,
   CollectionsCollectionIdStudyRoute: CollectionsCollectionIdStudyRoute,

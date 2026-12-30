@@ -6,7 +6,7 @@ A self-hosted, keyboard-first flashcard app for people who live in their editor.
 
 - Vim-style shortcuts for browsing, studying, reordering and editing cards.
 - Cards hold code with syntax and diff highlighting, images and Mermaid diagrams.
-- Edit any card in your own editor: it opens as a Markdown file and syncs back on save.
+- Edit any card in your own editor: `anki-repl` opens it in the *bridge file*, which syncs back on save.
 - Collections nest, and a whole collection can be scheduled for repetition (`:repeat auto`).
 - Import from JSON, in bulk, or with a ready-made AI prompt.
 - `repl/` is a terminal UI and CLI (also usable by AI agents) for the same data.
@@ -17,7 +17,7 @@ You need Docker, JDK 21 and Node with pnpm. `make dev` also needs [mprocs](https
 Makefile expects Node to come from nvm.
 
 ```bash
-make setup   # starts Postgres and MinIO, creates .env, installs web dependencies
+make setup   # starts Postgres and MinIO, installs web dependencies
 make dev     # backend (port 8090) and web app (port 3000) side by side
 ```
 
@@ -29,8 +29,11 @@ docker compose up -d
 cd web && pnpm install && pnpm dev
 ```
 
-Open <http://localhost:3000>. In `.env`, `LOCAL_FILE_PATH` is the file used for editing cards in your editor, and
-`BULK_RESOURCES_DIR` is the folder with images and code files that cards reference as `[[name]]`.
+Open <http://localhost:3000>. Two paths can be changed in Settings:
+
+- **Bridge file** (default `~/anki/bridge.txt`): shared with your editor and agents. It holds the card you are editing,
+  or cards JSON waiting to be imported.
+- **Bulk resources folder** (default `~/anki/resources`): images and code files that cards reference as `[[name]]`.
 
 ## Layout
 

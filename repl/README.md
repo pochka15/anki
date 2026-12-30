@@ -18,7 +18,7 @@ or `option+backspace` deletes a word, `ctrl+u` the line, in every input.
 |---------------------|----------------------------------------------------------------------------------|
 | `park`              | stash the clipboard through a form (previewed first; same as `ctrl+v`, only while no card is edited) |
 | `unpark [n\|title]` | insert one parked resource into the card being edited, or all of them when bare (needs one `$$` each)        |
-| `cp-path`           | copy the edit file path                                                          |
+| `cp-path`           | copy the bridge file path                                                        |
 
 ## For AI agents
 
@@ -40,5 +40,5 @@ in storage.
 Environment: `ANKI_API`, `ANKI_WEB` (default `http://localhost:3000`), `ANKI_REPL_HOME` (default `~/.anki-repl`),
 `ANKI_TOKEN`.
 
-Save the edit file in your editor before pasting a resource: the server rewrites it. VS Code and IntelliJ reload it
+Save the bridge file in your editor before pasting a resource: the server rewrites it. VS Code and IntelliJ reload it
 when it has no unsaved edits; vim needs `set autoread`.

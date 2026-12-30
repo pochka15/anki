@@ -44,15 +44,15 @@ class ResourceControllerIntegrationTest {
       .waitingFor(Wait.forHttp("/minio/health/live").forPort(9000))
 
     private val tempDir: Path = Files.createTempDirectory("anki-resource-it-")
-    private val editFilePath: Path = tempDir.resolve("edit.txt")
+    private val bridgeFilePath: Path = tempDir.resolve("edit.txt")
 
     @Suppress("unused", "HttpUrlsUsage")
     @JvmStatic
     @DynamicPropertySource
     fun configureProperties(registry: DynamicPropertyRegistry) {
       registry.add("s3.endpoint") { "http://${minio.host}:${minio.getMappedPort(9000)}" }
-      registry.add("anki.local-file-path") { editFilePath.toString() }
-      registry.add("anki.bulk-resources-dir") { tempDir.resolve("bulk").toString() }
+      registry.add("anki.default-bridge-file-path") { bridgeFilePath.toString() }
+      registry.add("anki.default-bulk-resources-dir") { tempDir.resolve("bulk").toString() }
     }
   }
 
@@ -74,12 +74,12 @@ class ResourceControllerIntegrationTest {
     restClient = RestTestClient.bindToServer().baseUrl("http://localhost:$port").build()
     embedRepository.deleteAll()
     assetRepository.deleteAll()
-    Files.deleteIfExists(editFilePath)
+    Files.deleteIfExists(bridgeFilePath)
   }
 
-  private fun writeEditFile(content: String) {
-    Files.createDirectories(editFilePath.parent)
-    editFilePath.toFile().writeText(content)
+  private fun writeBridgeFile(content: String) {
+    Files.createDirectories(bridgeFilePath.parent)
+    bridgeFilePath.toFile().writeText(content)
   }
 
   private fun editContent(withPlaceholder: Boolean = false): String = buildString {
@@ -101,7 +101,7 @@ class ResourceControllerIntegrationTest {
   inner class Embeds {
 
     @Test
-    fun `no edit file returns 400`() {
+    fun `no bridge file returns 400`() {
       restClient.post()
         .uri("/api/resources/embeds")
         .body(EmbedRequest(title = "snippet", code = "x = 1"))
@@ -111,7 +111,7 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `returns correct response`() {
-      writeEditFile(editContent())
+      writeBridgeFile(editContent())
 
       val response = createEmbed(EmbedRequest(title = "my-snippet", code = "println(42)"))
 
@@ -124,11 +124,11 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `replaces placeholder with title link and appends resource line`() {
-      writeEditFile(editContent(withPlaceholder = true))
+      writeBridgeFile(editContent(withPlaceholder = true))
 
       val response = createEmbed(EmbedRequest(title = "utils", code = "fun f() = 1"))
 
-      val file = editFilePath.toFile().readText()
+      val file = bridgeFilePath.toFile().readText()
       assertThat(file).doesNotContain("$$")
       assertThat(file).contains("[[utils]]")
       assertThat(file).contains("embedded;${response.resourceId};utils")
@@ -136,18 +136,18 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `without placeholder appends resource line at bottom`() {
-      writeEditFile(editContent(withPlaceholder = false))
+      writeBridgeFile(editContent(withPlaceholder = false))
 
       val response = createEmbed(EmbedRequest(title = "utils", code = "fun f() = 1"))
 
-      val file = editFilePath.toFile().readText()
+      val file = bridgeFilePath.toFile().readText()
       assertThat(file).doesNotContain("[[utils]]")
       assertThat(file.trim()).endsWith("embedded;${response.resourceId};utils")
     }
 
     @Test
     fun `persists embed to database`() {
-      writeEditFile(editContent())
+      writeBridgeFile(editContent())
 
       val response = createEmbed(EmbedRequest(title = "saved", code = "val x = 42", language = "kotlin"))
 
@@ -172,7 +172,7 @@ class ResourceControllerIntegrationTest {
   inner class Images {
 
     @Test
-    fun `no edit file returns 400`() {
+    fun `no bridge file returns 400`() {
       restClient.post()
         .uri("/api/resources/images")
         .contentType(MediaType.MULTIPART_FORM_DATA)
@@ -183,7 +183,7 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `returns correct response`() {
-      writeEditFile(editContent())
+      writeBridgeFile(editContent())
 
       val response = createImage()
 
@@ -195,7 +195,7 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `derives title from filename when no title given`() {
-      writeEditFile(editContent())
+      writeBridgeFile(editContent())
 
       val response = createImage()
 
@@ -204,7 +204,7 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `uses custom title when provided`() {
-      writeEditFile(editContent())
+      writeBridgeFile(editContent())
 
       val response = createImage(title = "my-diagram")
 
@@ -213,11 +213,11 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `replaces placeholder with title link and appends resource line`() {
-      writeEditFile(editContent(withPlaceholder = true))
+      writeBridgeFile(editContent(withPlaceholder = true))
 
       val response = createImage(title = "diagram")
 
-      val file = editFilePath.toFile().readText()
+      val file = bridgeFilePath.toFile().readText()
       assertThat(file).doesNotContain("$$")
       assertThat(file).contains("[[diagram]]")
       assertThat(file).contains("asset;${response.resourceId};diagram")
@@ -225,22 +225,22 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `without placeholder appends resource line at bottom`() {
-      writeEditFile(editContent(withPlaceholder = false))
+      writeBridgeFile(editContent(withPlaceholder = false))
 
       val response = createImage()
 
-      val file = editFilePath.toFile().readText()
+      val file = bridgeFilePath.toFile().readText()
       assertThat(file).doesNotContain("[[")
       assertThat(file.trim()).endsWith("asset;${response.resourceId};${response.title}")
     }
 
     @Test
     fun `resource line survives parse round-trip as asset link`() {
-      writeEditFile(editContent(withPlaceholder = false))
+      writeBridgeFile(editContent(withPlaceholder = false))
 
       val response = createImage(title = "diagram")
 
-      val fileContent = editFilePath.toFile().readText()
+      val fileContent = bridgeFilePath.toFile().readText()
       val parsed = lev1.lev2.anki.card.CardSerialization.parse(fileContent)
       assertThat(parsed).isNotNull()
       assertThat(parsed!!.resourceLinks).hasSize(1)
@@ -250,7 +250,7 @@ class ResourceControllerIntegrationTest {
 
     @Test
     fun `persists asset to database`() {
-      writeEditFile(editContent())
+      writeBridgeFile(editContent())
 
       val response = createImage()
 

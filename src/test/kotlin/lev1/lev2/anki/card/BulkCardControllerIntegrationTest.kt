@@ -1,9 +1,9 @@
 package lev1.lev2.anki.card
 
-import lev1.lev2.anki.AnkiProperties
 import lev1.lev2.anki.collection.Collection
 import lev1.lev2.anki.collection.CollectionRepository
 import lev1.lev2.anki.embed.EmbedRepository
+import lev1.lev2.anki.settings.SettingsService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -32,20 +32,20 @@ class BulkCardControllerIntegrationTest {
     val postgres = PostgreSQLContainer("postgres:18")
 
     private val tempDir: Path = Files.createTempDirectory("anki-bulk-it-")
-    private val editFilePath: Path = tempDir.resolve("card-edit.txt")
+    private val bridgeFilePath: Path = tempDir.resolve("card-edit.txt")
     private val bulkResourcesDir: Path = tempDir.resolve("bulk-resources")
 
     @Suppress("unused")
     @JvmStatic
     @DynamicPropertySource
     fun registerProperties(registry: DynamicPropertyRegistry) {
-      registry.add("anki.local-file-path") { editFilePath.toString() }
-      registry.add("anki.bulk-resources-dir") { bulkResourcesDir.toString() }
+      registry.add("anki.default-bridge-file-path") { bridgeFilePath.toString() }
+      registry.add("anki.default-bulk-resources-dir") { bulkResourcesDir.toString() }
     }
   }
 
   @Autowired
-  private lateinit var ankiProperties: AnkiProperties
+  private lateinit var settingsService: SettingsService
 
   @Autowired
   private lateinit var collectionRepository: CollectionRepository
@@ -69,7 +69,7 @@ class BulkCardControllerIntegrationTest {
     dir.listFiles()?.forEach { it.delete() }
     dir.mkdirs()
 
-    Files.deleteIfExists(editFilePath)
+    Files.deleteIfExists(bridgeFilePath)
   }
 
   private fun collection(name: String = "bulk"): Collection =
@@ -78,8 +78,8 @@ class BulkCardControllerIntegrationTest {
   private fun bulkFile(name: String, content: String): File =
     File(bulkResourcesDir.toFile(), name).also { it.writeText(content) }
 
-  private fun writeEditFile(json: String) =
-    editFilePath.toFile().writeText(json)
+  private fun writeBridgeFile(json: String) =
+    bridgeFilePath.toFile().writeText(json)
 
   @Test
   fun `bulk import creates cards with resource links for referenced files only`() {
@@ -91,7 +91,7 @@ class BulkCardControllerIntegrationTest {
     bulkFile("bloom.go", "package bloom")
     bulkFile("trie.rs", "pub struct Trie {}")
 
-    writeEditFile(
+    writeBridgeFile(
       //language=JSON
       """
       {
@@ -140,7 +140,7 @@ class BulkCardControllerIntegrationTest {
     // Pre-existing card in the collection with sortOrder 5
     cardRepository.save(Card(collection = col, questionText = "existing", sortOrder = 5))
 
-    writeEditFile(
+    writeBridgeFile(
       //language=JSON
       """
       {
@@ -166,7 +166,7 @@ class BulkCardControllerIntegrationTest {
   }
 
   @Test
-  fun `bulk import accepts inline content without relying on edit file`() {
+  fun `bulk import accepts inline content without relying on bridge file`() {
     val col = collection()
     bulkFile("quicksort.kt", "fun quicksort(list: List<Int>): List<Int> = TODO()")
 
@@ -197,9 +197,9 @@ class BulkCardControllerIntegrationTest {
   }
 
   @Test
-  fun `bulk import returns 400 when edit file does not exist`() {
+  fun `bulk import returns 400 when bridge file does not exist`() {
     val col = collection()
-    // editFilePath deliberately not created
+    // bridgeFilePath deliberately not created
 
     restClient.post()
       .uri("/api/cards/bulk")
@@ -210,7 +210,7 @@ class BulkCardControllerIntegrationTest {
 
   @Test
   fun `bulk import returns 404 when collection does not exist`() {
-    writeEditFile("""{"cards":[]}""")
+    writeBridgeFile("""{"cards":[]}""")
 
     restClient.post()
       .uri("/api/cards/bulk")

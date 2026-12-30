@@ -10,5 +10,5 @@ s3:
   bucket: test-anki
 
 anki:
-  local-file-path: /tmp/anki-test-edit.txt
-  bulk-resources-dir: /tmp/anki-test-bulk-resources
+  default-bridge-file-path: /tmp/anki-test-bridge.txt
+  default-bulk-resources-dir: /tmp/anki-test-bulk-resources

@@ -1,10 +1,10 @@
 package lev1.lev2.anki.card
 
-import lev1.lev2.anki.AnkiProperties
 import lev1.lev2.anki.asset.AssetService
 import lev1.lev2.anki.collection.CollectionRepository
 import lev1.lev2.anki.embed.CreateEmbedRequest
 import lev1.lev2.anki.embed.EmbedService
+import lev1.lev2.anki.settings.SettingsService
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -20,7 +20,7 @@ data class BulkCardsJson(val cards: List<BulkCardItem>)
 data class BulkImportRequest(val collectionId: UUID, val content: String? = null)
 data class BulkResourcesResponse(val names: List<String>)
 
-/** What the edit file currently stages for import; [cardCount] 0 means nothing importable. */
+/** What the bridge file currently stages for import; [cardCount] 0 means nothing importable. */
 data class StagedImportState(
   val cardCount: Int = 0,
   val missingResources: List<String> = emptyList(),
@@ -29,7 +29,7 @@ data class StagedImportState(
 
 @Service
 class BulkCardService(
-  private val ankiProperties: AnkiProperties,
+  private val settingsService: SettingsService,
   private val collectionRepository: CollectionRepository,
   private val cardRepository: CardRepository,
   private val embedService: EmbedService,
@@ -48,12 +48,12 @@ class BulkCardService(
 
   /** Hidden files are left out because `.DS_Store` would have an empty name. */
   private fun bulkFilesByName(): Map<String, File> =
-    (ankiProperties.bulkResourcesDir().listFiles() ?: emptyArray())
+    (settingsService.bulkResourcesDir().listFiles() ?: emptyArray())
       .filter { it.isFile && !it.name.startsWith(".") }
       .associateBy { it.nameWithoutExtension }
 
   fun stagedImport(): StagedImportState {
-    val file = ankiProperties.localFile()
+    val file = settingsService.bridgeFile()
     val content = try {
       if (file.isFile) file.readText() else return StagedImportState()
     } catch (_: Exception) {
@@ -82,7 +82,7 @@ class BulkCardService(
     val collection = collectionRepository.findByIdOrNull(req.collectionId)
       ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Collection not found")
 
-    val content = req.content ?: readEditFileContent()
+    val content = req.content ?: readBridgeFileContent()
     val json = objectMapper.readValue(content, BulkCardsJson::class.java)
 
     val referencedIds = json.cards
@@ -150,9 +150,9 @@ class BulkCardService(
     return text
   }
 
-  private fun readEditFileContent(): String {
-    val editFile = ankiProperties.localFile()
-    if (!editFile.exists()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Edit file not found")
-    return editFile.readText()
+  private fun readBridgeFileContent(): String {
+    val bridgeFile = settingsService.bridgeFile()
+    if (!bridgeFile.exists()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Bridge file not found")
+    return bridgeFile.readText()
   }
 }
